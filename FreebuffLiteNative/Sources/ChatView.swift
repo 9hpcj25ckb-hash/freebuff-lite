@@ -16,6 +16,8 @@ struct ChatScreen: View {
 
     private var chat: Chat? { app.currentChat }
 
+    private var isCloudChat: Bool { chat?.isCloud == true }
+
     private var isStreamingThisChat: Bool {
         guard let chat else { return false }
         return app.streamingChatID == chat.id
@@ -26,7 +28,7 @@ struct ChatScreen: View {
             topBar
             Divider().overlay(Theme.border.opacity(0.7))
             messagesArea
-            composer
+            bottomBar
         }
         .background(Theme.bg.ignoresSafeArea())
         .simultaneousGesture(edgeSwipe)
@@ -59,39 +61,63 @@ struct ChatScreen: View {
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                Button {
-                    composerFocused = false
-                    showModelPicker = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(app.activeModel.name)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .bold))
+                if isCloudChat {
+                    Text(cloudTopLabel)
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Theme.surfaceAlt.opacity(0.7)))
+                } else {
+                    Button {
+                        composerFocused = false
+                        showModelPicker = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(app.activeModel.name)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .bold))
+                        }
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Theme.surfaceAlt.opacity(0.7)))
                     }
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(Theme.surfaceAlt.opacity(0.7)))
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Model: \(app.activeModel.name). Change model")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Model: \(app.activeModel.name). Change model")
             }
 
             Spacer(minLength: 4)
 
-            Button {
-                composerFocused = false
-                app.newChat(mode: chat?.mode ?? app.selectedMode)
-            } label: {
-                Image(systemName: "square.and.pencil")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
+            if isCloudChat {
+                Button {
+                    app.reloadCloudTranscript()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Reload Cloud chat")
+            } else {
+                Button {
+                    composerFocused = false
+                    app.newChat(mode: chat?.mode ?? app.selectedMode)
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New chat")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("New chat")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -100,11 +126,16 @@ struct ChatScreen: View {
 
     private var topTitle: String {
         if let chat, !chat.title.isEmpty { return chat.title }
+        if isCloudChat { return "Cloud chat" }
         switch chat?.mode ?? app.selectedMode {
         case .buffy: return "Buffy"
         case .code: return "Code"
         case .chat: return "Chat"
         }
+    }
+
+    private var cloudTopLabel: String {
+        "Freebuff Cloud · Read-only"
     }
 
     private func openDrawer() {
@@ -130,8 +161,14 @@ struct ChatScreen: View {
 
     private var scrollTick: Int {
         guard let chat else { return 0 }
-        guard let last = chat.messages.last else { return chat.messages.count }
-        return chat.messages.count &* 1_000_003 &+ last.text.count &* 31 &+ last.reasoning.count &+ statusTick(last.status)
+        var value = chat.messages.count &* 1_000_003
+        if let last = chat.messages.last {
+            value = value &+ last.text.count &* 31 &+ last.reasoning.count &+ statusTick(last.status)
+        }
+        if chat.isCloud {
+            value = value &+ (app.isCloudChatLoading(chat) ? 3 : 0) &+ (app.cloudChatError(for: chat)?.count ?? 0)
+        }
+        return value
     }
 
     private func statusTick(_ status: ChatMessage.Status) -> Int {
@@ -147,16 +184,10 @@ struct ChatScreen: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    if let chat, !chat.messages.isEmpty {
-                        ForEach(chat.messages) { message in
-                            messageView(message, isLast: message.id == chat.messages.last?.id)
-                        }
+                    if let chat {
+                        chatContent(chat)
                     } else {
-                        EmptyChatView(onPickModel: {
-                            composerFocused = false
-                            showModelPicker = true
-                        })
-                        .frame(maxWidth: .infinity)
+                        emptyChat
                     }
                     Color.clear
                         .frame(height: 1)
@@ -221,13 +252,137 @@ struct ChatScreen: View {
         }
     }
 
+    private var emptyChat: some View {
+        EmptyChatView(onPickModel: {
+            composerFocused = false
+            showModelPicker = true
+        })
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func chatContent(_ chat: Chat) -> some View {
+        if chat.isCloud {
+            cloudChatContent(chat)
+        } else if !chat.messages.isEmpty {
+            ForEach(chat.messages) { message in
+                messageView(message, isLast: message.id == chat.messages.last?.id)
+            }
+        } else {
+            emptyChat
+        }
+    }
+
+    /// A saved Freebuff Cloud chat opens read-only: full transcript from the
+    /// Cloud history API, no composer.
+    @ViewBuilder
+    private func cloudChatContent(_ chat: Chat) -> some View {
+        if chat.messages.isEmpty {
+            if app.isCloudChatLoading(chat) {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("Loading Cloud chat…")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 60)
+            } else if let error = app.cloudChatError(for: chat) {
+                cloudErrorBox(error)
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "bubble.left.and.bubble.right")
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                    Text("No messages in this Cloud chat yet.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 60)
+            }
+        } else {
+            if let error = app.cloudChatError(for: chat) {
+                cloudErrorBox(error)
+            }
+            ForEach(chat.messages) { message in
+                messageView(message, isLast: message.id == chat.messages.last?.id)
+            }
+        }
+    }
+
+    private func cloudErrorBox(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Could not load this Cloud chat — \(text)")
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Theme.danger)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Button {
+                app.reloadCloudTranscript()
+            } label: {
+                Text("Try again")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.danger)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Theme.danger.opacity(0.14)))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Theme.dangerBg)
+        )
+    }
+
     @ViewBuilder
     private func messageView(_ message: ChatMessage, isLast: Bool) -> some View {
         switch message.role {
         case .user:
             UserMessageView(message: message)
         case .assistant:
-            AssistantMessageView(message: message, isLast: isLast, onRetry: { app.retry() })
+            AssistantMessageView(message: message, isLast: isLast, isCloud: isCloudChat, onRetry: { app.retry() })
+        }
+    }
+
+    // MARK: Bottom bar
+
+    /// Cloud chats are read-only here; local chats get the composer.
+    @ViewBuilder
+    private var bottomBar: some View {
+        if let chat, chat.isCloud {
+            HStack(spacing: 10) {
+                Image(systemName: "lock")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                Text("Saved Freebuff Cloud chat. Read-only on this device.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2)
+                Spacer(minLength: 6)
+                Button {
+                    composerFocused = false
+                    app.newChat(mode: chat.mode)
+                } label: {
+                    Text("New chat")
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(Theme.accentSoft))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Theme.bg)
+            .overlay(alignment: .top) { Divider().overlay(Theme.border.opacity(0.7)) }
+        } else {
+            composer
         }
     }
 
@@ -242,7 +397,7 @@ struct ChatScreen: View {
     }
 
     private var canSend: Bool {
-        !draft.trimmed.isEmpty && app.streamingChatID == nil
+        !draft.trimmed.isEmpty && app.streamingChatID == nil && !isCloudChat
     }
 
     private var composer: some View {
@@ -395,6 +550,7 @@ struct UserMessageView: View {
 struct AssistantMessageView: View {
     let message: ChatMessage
     let isLast: Bool
+    var isCloud: Bool = false
     let onRetry: () -> Void
 
     @State private var showReasoning = false
@@ -444,6 +600,14 @@ struct AssistantMessageView: View {
                 MarkdownView(text: message.text)
             }
 
+            if let note = message.note?.trimmed, !note.isEmpty {
+                Text(note)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if isStreaming && message.text.isEmpty && message.reasoning.isEmpty {
                 TypingDots()
                     .padding(.vertical, 4)
@@ -463,7 +627,7 @@ struct AssistantMessageView: View {
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
-                    if isLast {
+                    if isLast && !isCloud {
                         Button(action: onRetry) {
                             Text("Try again")
                                 .font(.system(size: 13, weight: .semibold))
@@ -509,10 +673,21 @@ struct AssistantMessageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var cloudStatusText: String {
+        if let model = ModelOption.displayName(for: message.modelName) {
+            return "Cloud · \(model)"
+        }
+        return "Cloud"
+    }
+
     @ViewBuilder
     private var statusLabel: some View {
-        if isStreaming {
-            Text(message.text.isEmpty ? "Thinking..." : "Writing...")
+        if isCloud {
+            Text(cloudStatusText)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Theme.textSecondary)
+        } else if isStreaming {
+            Text(message.text.isEmpty ? "Thinking…" : "Writing…")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
         } else if message.status == .failed {
