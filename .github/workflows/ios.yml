@@ -116,19 +116,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            build 2>&1 | tee native-build.log
-
-      - name: Save native build log on failure
-        if: failure()
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B ci-log
-          if [ ! -f native-build.log ]; then echo "no build log" > native-build.log; fi
-          git add -f native-build.log
-          git commit -m "native build log" || true
-          git push --force origin ci-log
+            build
 
       - name: Package native unsigned IPA
         run: |
