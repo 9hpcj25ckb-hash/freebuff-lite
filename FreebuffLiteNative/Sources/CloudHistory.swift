@@ -346,8 +346,10 @@ struct CloudRunAccumulator {
             if role == "user" {
                 if prompt.isEmpty {
                     var text: [String] = []
+                    var ignoredReasoning: [String] = []
+                    var ignoredTools: [String] = []
                     if !parts.isEmpty {
-                        Self.collectMessageParts(parts, text: &text, reasoning: &[], tools: &[], depth: 0)
+                        Self.collectMessageParts(parts, text: &text, reasoning: &ignoredReasoning, tools: &ignoredTools, depth: 0)
                     } else if let content = object["content"]?.string, !content.isEmpty {
                         text.append(content)
                     }
