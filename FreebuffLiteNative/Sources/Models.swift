@@ -57,28 +57,43 @@ enum ChatMode: String, Codable, CaseIterable, Identifiable {
 }
 
 /// A free-mode model from Freebuff's public free-agent list
-/// (`common/src/constants/free-agents.ts`, `FREEBUFF_WEB_BASE3_AGENT_ID_BY_MODEL`).
+/// (`common/src/constants/free-agents.ts`).
+///
+/// `agentID` is the base3 CLI root the CLI runs for this model in fallback
+/// mode (`CLI_HARNESS = 'base3'`, `FREEBUFF_CLI_BASE3_AGENT_ID_BY_MODEL`).
+/// The CLI starts a run under that root (`POST /api/v1/agent-runs`) before it
+/// calls `/api/v1/chat/completions` with the returned run id.
 struct ModelOption: Identifiable, Equatable, Hashable {
     let id: String
     let name: String
     let tagline: String
+    let agentID: String
 
     static let all: [ModelOption] = [
-        ModelOption(id: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash", tagline: "Fast free model. The default."),
-        ModelOption(id: "mimo/mimo-v2.5", name: "MiMo 2.5", tagline: "Small free model."),
-        ModelOption(id: "z-ai/glm-5.3-flash", name: "GLM 5.3 Flash", tagline: "Free model."),
-        ModelOption(id: "openai/gpt-6-luna", name: "GPT-6 Luna", tagline: "Free model from OpenAI."),
+        ModelOption(id: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash", tagline: "Fast free model. The default.", agentID: "base3-free-deepseek-flash"),
+        ModelOption(id: "mimo/mimo-v2.5", name: "MiMo 2.5", tagline: "Small free model.", agentID: "base3-free-mimo"),
+        ModelOption(id: "z-ai/glm-5.3-flash", name: "GLM 5.3 Flash", tagline: "Free model.", agentID: "base3-free-glm-5-3-flash"),
+        ModelOption(id: "openai/gpt-6-luna", name: "GPT-6 Luna", tagline: "Free model from OpenAI.", agentID: "base3-free-luna-6"),
     ]
 
     static let defaultID = "deepseek/deepseek-v4-flash"
 
     static func byID(_ id: String) -> ModelOption {
-        if let match = all.first(where: { $0.id == id }) { return match }
-        return ModelOption(id: id, name: id, tagline: "Free model.")
+        if let match = all.first(where: { $0.id == id || $0.agentID == id }) { return match }
+        return ModelOption(id: id, name: id, tagline: "Free model.", agentID: "")
+    }
+
+    /// A readable name for a model id or agent id, for Cloud chat rows.
+    static func displayName(for raw: String?) -> String? {
+        guard let raw = raw?.trimmed, !raw.isEmpty else { return nil }
+        if let match = all.first(where: { $0.id == raw || $0.agentID == raw }) {
+            return match.name
+        }
+        return raw
     }
 }
 
-// MARK: - Local chat storage
+// MARK: - Local and Cloud chat storage
 
 struct Chat: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
@@ -88,6 +103,35 @@ struct Chat: Identifiable, Codable, Equatable {
     var messages: [ChatMessage] = []
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
+
+    // Freebuff Cloud history (read-only). Nil for chats stored on this device.
+    var cloudID: String? = nil
+    var cloudProjectID: String? = nil
+    var projectName: String? = nil
+    var cloudSharedBy: String? = nil
+    var cloudHasDeviceExecution: Bool = false
+    var cloudUpdatedAt: Date? = nil
+    var isPinned: Bool = false
+
+    var isCloud: Bool { cloudID != nil }
+
+    init(
+        id: UUID = UUID(),
+        mode: ChatMode,
+        title: String = "",
+        modelID: String = ModelOption.defaultID,
+        messages: [ChatMessage] = [],
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.mode = mode
+        self.title = title
+        self.modelID = modelID
+        self.messages = messages
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
 }
 
 struct ChatMessage: Identifiable, Codable, Equatable {
@@ -112,6 +156,8 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var modelName: String? = nil
     var duration: Double? = nil
     var createdAt: Date = Date()
+    /// A short factual note, e.g. "Used 2 tools: read_files, str_replace".
+    var note: String? = nil
 }
 
 /// One message in the OpenAI-compatible completion request body.
@@ -187,7 +233,8 @@ struct LoginSheetItem: Identifiable {
     let url: URL
 }
 
-/// Response of `/api/v1/freebuff/session` and `/api/v1/freebuff/session/admission`.
+/// Response of `/api/v1/freebuff/session`, `/api/v1/freebuff/session/admission`
+/// and `/api/v1/freebuff/session/attempt`.
 struct FreeSession: Decodable {
     let status: String
     let model: String?
@@ -197,9 +244,13 @@ struct FreeSession: Decodable {
     let message: String?
     let error: String?
     let retryAfterMs: Double?
+    let currentModel: String?
+    let requestedModel: String?
+    let currentInstanceId: String?
 
     enum CodingKeys: String, CodingKey {
         case status, model, instanceId, expiresAt, remainingMs, message, error, retryAfterMs
+        case currentModel, requestedModel, currentInstanceId
     }
 
     init(from decoder: Decoder) throws {
@@ -212,6 +263,9 @@ struct FreeSession: Decodable {
         message = container.flexString(.message)
         error = container.flexString(.error)
         retryAfterMs = container.flexDouble(.retryAfterMs)
+        currentModel = container.flexString(.currentModel)
+        requestedModel = container.flexString(.requestedModel)
+        currentInstanceId = container.flexString(.currentInstanceId)
     }
 
     init(status: String) {
@@ -223,13 +277,20 @@ struct FreeSession: Decodable {
         self.message = nil
         self.error = nil
         self.retryAfterMs = nil
+        self.currentModel = nil
+        self.requestedModel = nil
+        self.currentInstanceId = nil
     }
 
     /// When the active session ends. Uses `remainingMs` when present so a
-    /// wrong device clock cannot shorten or extend the session.
+    /// wrong device clock cannot shorten or extend the session; otherwise
+    /// reads the server's `expiresAt`.
     var expiryDate: Date {
         if let remainingMs, remainingMs > 0 {
             return Date().addingTimeInterval(remainingMs / 1000.0)
+        }
+        if let parsed = CloudDates.parse(expiresAt) {
+            return parsed
         }
         return Date().addingTimeInterval(3600)
     }
