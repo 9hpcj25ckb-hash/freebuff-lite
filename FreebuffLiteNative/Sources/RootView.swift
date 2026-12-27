@@ -64,7 +64,7 @@ struct LoginView: View {
                     .padding(.top, 3)
 
                 MascotView(scale: 0.88)
-                    .padding(.top, 10)
+                    .padding(.vertical, 10)
 
                 Text("Your free AI, native and fast.")
                     .font(.system(size: 20, weight: .bold, design: .rounded))
