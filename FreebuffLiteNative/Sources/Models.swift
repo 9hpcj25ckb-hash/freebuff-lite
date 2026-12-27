@@ -2,8 +2,8 @@ import Foundation
 
 // MARK: - Chat modes and models
 
-/// The three sections of the Freebuff Lite sidebar. Every mode uses the same
-/// free-mode completion endpoint; the mode selects the system prompt.
+/// The three sections of the Freebuff Lite sidebar: Buffy (the real
+/// freebuff.com Buffy thread), Code and Chat (cloud chats).
 enum ChatMode: String, Codable, CaseIterable, Identifiable {
     case buffy
     case code
@@ -29,71 +29,127 @@ enum ChatMode: String, Codable, CaseIterable, Identifiable {
 
     var emptySubtitle: String {
         switch self {
-        case .buffy: return "Your free assistant. Ask a question or start a task."
+        case .buffy: return "Your free assistant from freebuff.com. Ask a question or start a task."
         case .code: return "Ask for code, a fix, or an explanation."
         case .chat: return "Questions, writing, and ideas. No project needed."
         }
     }
-
-    /// The system prompt starts with the public Freebuff root opening
-    /// ("You are Buffy, the coding agent behind Freebuff."). Freebuff's free
-    /// mode accepts requests only when the system message starts with it.
-    var systemPrompt: String {
-        let opening = "You are Buffy, the coding agent behind Freebuff."
-        let tail = """
-        You are talking to the user in Freebuff Lite, a small native iOS chat app. You have no tools in this app: you cannot run commands, read or write files, browse the web, or change anything outside this conversation. When a task needs tools, say so plainly and answer what you can from the conversation.
-
-        Format your reply as Markdown. Use short paragraphs, lists, and fenced code blocks with a language tag. Be honest and do not invent facts, links, or results.
-        """
-        switch self {
-        case .buffy:
-            return opening + "\n\nIn this app you are in Buffy mode, the user's personal assistant. Help with everyday questions, planning, writing, and ideas.\n\n" + tail
-        case .code:
-            return opening + "\n\nIn this app you are in Code mode. Help the user write, explain, review, and fix code.\n\n" + tail
-        case .chat:
-            return opening + "\n\nIn this app you are in Chat mode. Answer questions clearly and conversationally.\n\n" + tail
-        }
-    }
 }
 
-/// A free-mode model from Freebuff's public free-agent list
-/// (`common/src/constants/free-agents.ts`).
+/// A model from freebuff.com's workspace catalog (`GET /api/workspace/models`).
 ///
-/// `agentID` is the base3 CLI root the CLI runs for this model in fallback
-/// mode (`CLI_HARNESS = 'base3'`, `FREEBUFF_CLI_BASE3_AGENT_ID_BY_MODEL`).
-/// The CLI starts a run under that root (`POST /api/v1/agent-runs`) before it
-/// calls `/api/v1/chat/completions` with the returned run id.
-struct ModelOption: Identifiable, Equatable, Hashable {
-    let id: String
+/// `key` is the picker key (catalog rows use `m-…` keys). `wire` is the model
+/// handle sent to the cloud send API. `catalog` is true when `key` is a
+/// `m-` catalog key, which tells the admission to use the catalog entry.
+struct ModelOption: Identifiable, Equatable, Hashable, Codable {
+    let key: String
+    let wire: String
     let name: String
     let tagline: String
-    let agentID: String
+    let catalog: Bool
+    let premium: Bool
+    let isOpen: Bool
 
-    static let all: [ModelOption] = [
-        ModelOption(id: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash", tagline: "Fast free model. The default.", agentID: "base3-free-deepseek-flash"),
-        ModelOption(id: "mimo/mimo-v2.5", name: "MiMo 2.5", tagline: "Small free model.", agentID: "base3-free-mimo"),
-        ModelOption(id: "z-ai/glm-5.3-flash", name: "GLM 5.3 Flash", tagline: "Free model.", agentID: "base3-free-glm-5-3-flash"),
-        ModelOption(id: "openai/gpt-6-luna", name: "GPT-6 Luna", tagline: "Free model from OpenAI.", agentID: "base3-free-luna-6"),
-    ]
+    var id: String { key }
+
+    /// Catalog keys look like `m-0123456789` (m- plus 10 lowercase hex chars).
+    static func isCatalogKey(_ value: String) -> Bool {
+        guard value.hasPrefix("m-"), value.count == 12 else { return false }
+        let hex = value.dropFirst(2)
+        return hex.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
 
     static let defaultID = "deepseek/deepseek-v4-flash"
 
-    static func byID(_ id: String) -> ModelOption {
-        if let match = all.first(where: { $0.id == id || $0.agentID == id }) { return match }
-        return ModelOption(id: id, name: id, tagline: "Free model.", agentID: "")
+    /// Built-in models from the official web bundle. Used only when the server
+    /// catalog cannot be loaded yet; the server list is always preferred.
+    static let fallback: [ModelOption] = [
+        ModelOption(key: "deepseek/deepseek-v4-flash", wire: "deepseek/deepseek-v4-flash", name: "DeepSeek V4.1 Flash", tagline: "Smart & fast. The default.", catalog: false, premium: false, isOpen: true),
+        ModelOption(key: "deepseek/deepseek-v4-flash-fast", wire: "deepseek/deepseek-v4-flash-fast", name: "DeepSeek V4.1 Flash Fast", tagline: "Fastest replies.", catalog: false, premium: false, isOpen: true),
+        ModelOption(key: "z-ai/glm-5.3-flash", wire: "z-ai/glm-5.3-flash", name: "GLM 5.3 Flash", tagline: "Deep reasoning.", catalog: false, premium: false, isOpen: true),
+        ModelOption(key: "openai/gpt-6-luna", wire: "openai/gpt-6-luna", name: "GPT-6 Luna", tagline: "Strong all-around.", catalog: false, premium: false, isOpen: true),
+        ModelOption(key: "openai/gpt-6.1-sol", wire: "openai/gpt-6.1-sol", name: "GPT-6.1 Sol", tagline: "Agentic workhorse.", catalog: false, premium: true, isOpen: true),
+        ModelOption(key: "openai/gpt-6.1-terra", wire: "openai/gpt-6.1-terra", name: "GPT-6.1 Terra", tagline: "Long-running tasks.", catalog: false, premium: true, isOpen: true),
+        ModelOption(key: "google/gemini-3.8-flash", wire: "google/gemini-3.8-flash", name: "Gemini 3.8 Flash", tagline: "Fast with 1M context.", catalog: false, premium: true, isOpen: true),
+        ModelOption(key: "google/gemini-4-argon", wire: "google/gemini-4-argon", name: "Gemini 4 Argon", tagline: "Large context.", catalog: false, premium: true, isOpen: true),
+        ModelOption(key: "mimo/mimo-v2.6-pro", wire: "mimo/mimo-v2.6-pro", name: "MiMo 2.6 Pro", tagline: "Free model.", catalog: false, premium: true, isOpen: true),
+        ModelOption(key: "mimo/mimo-v2.5", wire: "mimo/mimo-v2.5", name: "MiMo v2.6 Flash Fast", tagline: "Fast free model.", catalog: false, premium: false, isOpen: true),
+        ModelOption(key: "minimax/minimax-m3", wire: "minimax/minimax-m3", name: "MiniMax M3", tagline: "Free model.", catalog: false, premium: true, isOpen: true),
+        ModelOption(key: "deepseek/deepseek-v4-pro", wire: "deepseek/deepseek-v4-pro", name: "DeepSeek V4 Pro", tagline: "Deeper reasoning.", catalog: false, premium: true, isOpen: true),
+        ModelOption(key: "anthropic/claude-fable-5.1", wire: "anthropic/claude-fable-5.1", name: "Claude Fable 5.1", tagline: "Most capable.", catalog: false, premium: true, isOpen: true),
+        ModelOption(key: "z-ai/glm-5.2", wire: "z-ai/glm-5.2", name: "GLM 5.2", tagline: "Unlock by referring friends.", catalog: false, premium: true, isOpen: true),
+    ]
+
+    /// Display names from the official web bundle, so history rows can show a
+    /// readable name even when the model is no longer offered.
+    static let knownNames: [String: String] = [
+        "deepseek/deepseek-v4-flash": "DeepSeek V4.1 Flash",
+        "deepseek/deepseek-v4-flash-fast": "DeepSeek V4.1 Flash Fast",
+        "deepseek/deepseek-v4-pro": "DeepSeek V4 Pro",
+        "z-ai/glm-5.3-flash": "GLM 5.3 Flash",
+        "z-ai/glm-5.2": "GLM 5.2",
+        "minimax/minimax-m3": "MiniMax M3",
+        "openai/gpt-6-luna": "GPT-6 Luna",
+        "openai/gpt-6.1-sol": "GPT-6.1 Sol",
+        "openai/gpt-6.1-terra": "GPT-6.1 Terra",
+        "openai/gpt-5.6-luna": "GPT-5.6 Luna",
+        "google/gemini-3.8-flash": "Gemini 3.8 Flash",
+        "google/gemini-4-argon": "Gemini 4 Argon",
+        "mimo/mimo-v2.5": "MiMo v2.6 Flash Fast",
+        "mimo/mimo-v2.6-pro": "MiMo 2.6 Pro",
+        "mimo/mimo-v2.6-flash": "MiMo v2.6 Flash",
+        "anthropic/claude-fable-5.1": "Claude Fable 5.1",
+        "meta/muse-spark-1.2-contributor": "Muse Spark 1.2",
+        "meta/muse-spark-1.3-contributor": "Muse Spark 1.3",
+        "stealth/ox-alpha": "Ox Alpha",
+        "stealth/space-bunny-alpha": "Space Bunny Alpha",
+        "crof/kimi-k3-eco": "Kimi K3",
+        "moonshotai/kimi-k3": "Kimi K3",
+    ]
+
+    /// Finds the option for a model key, handle, or dated handle.
+    static func resolve(_ raw: String?, in options: [ModelOption]) -> ModelOption? {
+        guard let raw = raw?.trimmed, !raw.isEmpty else { return nil }
+        if let exact = options.first(where: { $0.key == raw || $0.wire == raw }) { return exact }
+        let lower = raw.lowercased()
+        if let folded = options.first(where: { $0.key.lowercased() == lower || $0.wire.lowercased() == lower }) {
+            return folded
+        }
+        if let dated = options.first(where: { option in
+            [option.key, option.wire].contains { candidate in
+                guard raw.hasPrefix(candidate + "-") else { return false }
+                let rest = raw.dropFirst(candidate.count + 1)
+                return rest.first?.isNumber == true
+            }
+        }) {
+            return dated
+        }
+        return nil
     }
 
-    /// A readable name for a model id or agent id, for Cloud chat rows.
+    static func byID(_ id: String) -> ModelOption {
+        if let match = resolve(id, in: fallback) { return match }
+        if let name = knownNames[id] {
+            return ModelOption(key: id, wire: id, name: name, tagline: "", catalog: isCatalogKey(id), premium: false, isOpen: true)
+        }
+        return ModelOption(key: id, wire: id, name: id, tagline: "", catalog: isCatalogKey(id), premium: false, isOpen: true)
+    }
+
+    /// A readable name for a model key, handle, or dated handle (for history rows).
     static func displayName(for raw: String?) -> String? {
         guard let raw = raw?.trimmed, !raw.isEmpty else { return nil }
-        if let match = all.first(where: { $0.id == raw || $0.agentID == raw }) {
-            return match.name
+        if let match = resolve(raw, in: fallback) { return match.name }
+        if let name = knownNames[raw] { return name }
+        let lower = raw.lowercased()
+        for (key, name) in knownNames where lower.hasPrefix(key.lowercased() + "-") {
+            return name
         }
-        return raw
+        let tail = raw.split(separator: "/").last.map(String.init) ?? raw
+        return tail.isEmpty ? raw : tail
     }
 }
 
-// MARK: - Local and Cloud chat storage
+// MARK: - Chat storage
 
 struct Chat: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
@@ -104,7 +160,8 @@ struct Chat: Identifiable, Codable, Equatable {
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
 
-    // Freebuff Cloud history (read-only). Nil for chats stored on this device.
+    /// Freebuff Cloud chat id (workspace id). Nil only for a brand-new chat
+    /// whose first message has not been sent yet.
     var cloudID: String? = nil
     var cloudProjectID: String? = nil
     var projectName: String? = nil
@@ -160,15 +217,11 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var note: String? = nil
 }
 
-/// One message in the OpenAI-compatible completion request body.
-struct WireMessage: Encodable {
-    let role: String
-    let content: String
-}
-
 // MARK: - Account
 
-/// The signed-in user and bearer token. Stored as JSON in the Keychain.
+/// The signed-in user. Stored as JSON in the Keychain together with the web
+/// session cookies (`CookieStore`). `authToken` holds the optional CLI browser
+/// code token for the bearer fallback; it is empty for web-cookie sign-ins.
 struct LoginUser: Codable, Equatable {
     var id: String
     var name: String?
@@ -179,7 +232,7 @@ struct LoginUser: Codable, Equatable {
         case id, name, email, authToken
     }
 
-    init(id: String, name: String?, email: String?, authToken: String) {
+    init(id: String, name: String?, email: String?, authToken: String = "") {
         self.id = id
         self.name = name
         self.email = email
@@ -233,69 +286,6 @@ struct LoginSheetItem: Identifiable {
     let url: URL
 }
 
-/// Response of `/api/v1/freebuff/session`, `/api/v1/freebuff/session/admission`
-/// and `/api/v1/freebuff/session/attempt`.
-struct FreeSession: Decodable {
-    let status: String
-    let model: String?
-    let instanceId: String?
-    let expiresAt: String?
-    let remainingMs: Double?
-    let message: String?
-    let error: String?
-    let retryAfterMs: Double?
-    let currentModel: String?
-    let requestedModel: String?
-    let currentInstanceId: String?
-
-    enum CodingKeys: String, CodingKey {
-        case status, model, instanceId, expiresAt, remainingMs, message, error, retryAfterMs
-        case currentModel, requestedModel, currentInstanceId
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        status = container.flexString(.status) ?? "none"
-        model = container.flexString(.model)
-        instanceId = container.flexString(.instanceId)
-        expiresAt = container.flexString(.expiresAt)
-        remainingMs = container.flexDouble(.remainingMs)
-        message = container.flexString(.message)
-        error = container.flexString(.error)
-        retryAfterMs = container.flexDouble(.retryAfterMs)
-        currentModel = container.flexString(.currentModel)
-        requestedModel = container.flexString(.requestedModel)
-        currentInstanceId = container.flexString(.currentInstanceId)
-    }
-
-    init(status: String) {
-        self.status = status
-        self.model = nil
-        self.instanceId = nil
-        self.expiresAt = nil
-        self.remainingMs = nil
-        self.message = nil
-        self.error = nil
-        self.retryAfterMs = nil
-        self.currentModel = nil
-        self.requestedModel = nil
-        self.currentInstanceId = nil
-    }
-
-    /// When the active session ends. Uses `remainingMs` when present so a
-    /// wrong device clock cannot shorten or extend the session; otherwise
-    /// reads the server's `expiresAt`.
-    var expiryDate: Date {
-        if let remainingMs, remainingMs > 0 {
-            return Date().addingTimeInterval(remainingMs / 1000.0)
-        }
-        if let parsed = CloudDates.parse(expiresAt) {
-            return parsed
-        }
-        return Date().addingTimeInterval(3600)
-    }
-}
-
 // MARK: - Decoding helpers
 
 extension KeyedDecodingContainer {
@@ -318,6 +308,12 @@ extension KeyedDecodingContainer {
         if let value = try? decode(Double.self, forKey: key) { return value }
         if let value = try? decode(Int64.self, forKey: key) { return Double(value) }
         if let value = try? decode(String.self, forKey: key) { return Double(value) }
+        return nil
+    }
+
+    func flexBool(_ key: Key) -> Bool? {
+        if let value = try? decode(Bool.self, forKey: key) { return value }
+        if let value = flexInt64(key) { return value != 0 }
         return nil
     }
 }
