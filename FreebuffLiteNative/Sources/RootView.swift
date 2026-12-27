@@ -14,11 +14,17 @@ struct RootView: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .animation(.easeInOut(duration: 0.2), value: app.user?.id)
+        .preferredColorScheme(app.themeMode.colorScheme)
+        .fullScreenCover(isPresented: $app.showWebLogin) {
+            WebLoginScreen()
+                .environmentObject(app)
+        }
     }
 }
 
-/// Shows the hosted Freebuff login page in Safari's view controller. The app
-/// polls the login code at the same time and closes the sheet on success.
+/// Shows the hosted Freebuff login page in Safari's view controller for the
+/// optional browser-code sign-in. The app polls the login code at the same
+/// time and closes the sheet on success.
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
 
@@ -42,7 +48,7 @@ struct LoginView: View {
             Theme.bg.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                Spacer(minLength: 24)
+                Spacer(minLength: 20)
 
                 BrandMark(size: 60)
 
@@ -57,15 +63,15 @@ struct LoginView: View {
                     .foregroundStyle(Theme.accent)
                     .padding(.top, 3)
 
-                MascotView(scale: 0.92)
-                    .padding(.top, 14)
+                MascotView(scale: 0.88)
+                    .padding(.top, 10)
 
                 Text("Your free AI, native and fast.")
                     .font(.system(size: 20, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
                     .multilineTextAlignment(.center)
 
-                Text("Sign in with the same browser login as the Freebuff CLI. Your token stays in this device's Keychain.")
+                Text("Sign in with your freebuff.com account. Your real cloud chats, Buffy thread, models and usage load from freebuff.com.")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -74,7 +80,7 @@ struct LoginView: View {
                     .padding(.top, 8)
                     .padding(.horizontal, 24)
 
-                Spacer(minLength: 24)
+                Spacer(minLength: 18)
 
                 VStack(spacing: 12) {
                     if let notice = app.statusNotice {
@@ -87,7 +93,7 @@ struct LoginView: View {
                     if app.isLoginPending {
                         HStack(spacing: 10) {
                             ProgressView().controlSize(.small)
-                            Text("Waiting for sign-in in the browser...")
+                            Text("Waiting for sign-in in the browser…")
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(Theme.textSecondary)
                         }
@@ -104,9 +110,9 @@ struct LoginView: View {
                         .foregroundStyle(Theme.textSecondary)
                     } else {
                         Button {
-                            app.beginLogin()
+                            app.beginWebLogin()
                         } label: {
-                            Text("Continue in browser")
+                            Text("Sign in at freebuff.com")
                                 .font(.system(size: 17, weight: .semibold, design: .rounded))
                                 .foregroundStyle(Color.white)
                                 .frame(maxWidth: 340)
@@ -117,15 +123,28 @@ struct LoginView: View {
                                 )
                         }
                         .buttonStyle(.plain)
+
+                        Button {
+                            app.beginLogin()
+                        } label: {
+                            Text("Use browser code sign-in instead")
+                                .font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(Theme.accent)
+                                .frame(maxWidth: 340)
+                                .frame(height: 42)
+                        }
+                        .buttonStyle(.plain)
                     }
 
-                    Text("Unofficial client. Not affiliated with Freebuff.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.textSecondary.opacity(0.8))
-                        .padding(.top, 4)
+                    Text("If Google blocks the in-app browser, use GitHub or Apple there, or browser code sign-in. Unofficial client. Not affiliated with Freebuff.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.textSecondary.opacity(0.85))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 340)
+                        .padding(.top, 2)
                 }
                 .padding(.horizontal, 24)
-                .padding(.bottom, 20)
+                .padding(.bottom, 18)
             }
         }
         .sheet(item: $app.loginSheet, onDismiss: { app.loginSheetDismissed() }) { item in
