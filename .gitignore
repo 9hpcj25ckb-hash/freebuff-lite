@@ -1,7 +1,10 @@
 .DS_Store
 build/
+build-native/
 DerivedData/
 *.xcodeproj
 Payload/
 *.ipa
 xcuserdata/
+_shots/
+FreebuffLiteNative/Assets.xcassets/AppIcon.appiconset/*.png

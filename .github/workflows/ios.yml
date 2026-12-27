@@ -79,3 +79,68 @@ jobs:
           fi
           gh release upload "$TAG" freebuff-lite-unsigned.ipa --clobber
           echo "Published freebuff-lite-unsigned.ipa to release ${TAG}"
+
+  native:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate app icon
+        run: python3 tools/make_icon.py
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build native app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project FreebuffLite.xcodeproj \
+            -scheme FreebuffLiteNative \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build-native \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package native unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="build-native/Build/Products/Release-iphoneos/FreebuffLiteNative.app"
+          test -d "$APP_PATH"
+          rm -rf Payload freebuff-lite-native-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -y freebuff-lite-native-unsigned.ipa Payload
+          ls -lh freebuff-lite-native-unsigned.ipa
+
+      - name: Publish native GitHub release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="native-v1"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --target "${GITHUB_SHA}" \
+              --title "Freebuff Lite Native v1" \
+              --notes "Unsigned native SwiftUI IPA for TrollStore Lite. No WebView, no Apple developer account needed." \
+              --latest=false
+          fi
+          gh release upload "$TAG" freebuff-lite-native-unsigned.ipa --clobber
+          echo "Published freebuff-lite-native-unsigned.ipa to release ${TAG}"
