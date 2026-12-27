@@ -1,8 +1,11 @@
 import Foundation
 import SwiftUI
+import UIKit
+import UserNotifications
 
-/// App state: sign-in, local free chats, Freebuff Cloud chat history
-/// (read-only), and one active reply stream at a time.
+/// App state: web sign-in (freebuff.com session cookies, with an optional
+/// browser-code fallback), cloud chats from freebuff.com, the real Buffy
+/// thread, the server model catalog, and one active reply stream at a time.
 @MainActor
 final class AppModel: ObservableObject {
     @Published var user: LoginUser?
@@ -10,6 +13,9 @@ final class AppModel: ObservableObject {
     @Published var currentChatID: UUID?
     @Published var selectedMode: ChatMode = .code
     @Published var defaultModelID: String
+    @Published private(set) var models: [ModelOption] = ModelOption.fallback
+    @Published private(set) var modelsLoading = false
+    @Published private(set) var modelsError: String?
     @Published var isStreaming: Bool = false
     @Published private(set) var streamingChatID: UUID?
 
@@ -18,21 +24,38 @@ final class AppModel: ObservableObject {
     @Published private(set) var isLoginPending: Bool = false
     @Published var loginSheet: LoginSheetItem?
     @Published var statusNotice: String?
+    @Published var showWebLogin = false
 
-    // Cloud history state (read-only)
+    // Cloud history state
     @Published private(set) var cloudLoading: Bool = false
     @Published private(set) var cloudError: String?
     @Published private(set) var cloudLoadingChatIDs: Set<String> = []
     @Published private(set) var cloudChatErrors: [String: String] = [:]
 
-    private let api = FreebuffAPI()
-    private let clientID: String
+    // Buffy state
+    @Published private(set) var buffyChatID: String?
+    @Published private(set) var buffyInfo: BuffyInfo?
+    @Published private(set) var buffyLoading: Bool = false
+    @Published private(set) var buffyError: String?
 
-    private struct ActiveSession {
-        let model: String
-        let instanceID: String
-        let expiresAt: Date
+    // Settings state
+    @Published var showSettings = false
+    @Published var themeMode: ThemeMode {
+        didSet { UserDefaults.standard.set(themeMode.rawValue, forKey: "themeMode") }
     }
+    @Published var replyAlertsEnabled: Bool {
+        didSet { UserDefaults.standard.set(replyAlertsEnabled, forKey: "replyAlertsEnabled") }
+    }
+    @Published private(set) var notificationsDenied = false
+    @Published private(set) var usageStatus: FreebuffSession?
+    @Published private(set) var usageSummary: UsageSummary?
+    @Published private(set) var usageLoading = false
+    @Published private(set) var usageError: String?
+    @Published private(set) var storageBytes: Int64 = 0
+    @Published private(set) var storageChatCount: Int = 0
+
+    private var api = WebAPI()
+    private let cliAPI = CLILoginAPI()
 
     private struct PendingLogin {
         let fingerprintId: String
@@ -47,9 +70,14 @@ final class AppModel: ObservableObject {
         let at: Date
     }
 
-    private var activeSession: ActiveSession?
-    private var claimID: String = ""
+    private struct ActiveRunSeed {
+        let run: CloudRun
+        let accumulator: CloudRunAccumulator
+    }
+
     private var streamingTask: Task<Void, Never>?
+    private var activeRunID: String?
+    private var streamStartedAt = Date()
     private var loginPollTask: Task<Void, Never>?
     private var pendingLogin: PendingLogin?
 
@@ -58,10 +86,11 @@ final class AppModel: ObservableObject {
     private var cloudTranscriptLoaded: [String: LoadedTranscript] = [:]
     private var cloudLastRefresh: Date?
 
-    private var streamText = ""
-    private var streamReasoning = ""
-    private var lastFlushAt = Date.distantPast
-    private var streamStartedAt = Date()
+    private var buffyTask: Task<Void, Never>?
+    private var greetedBuffyIDs: Set<String> = []
+
+    private var usageTask: Task<Void, Never>?
+    private var usageLastLoaded: Date?
 
     private static let cloudFreshSeconds: TimeInterval = 60
     private static let transcriptFreshSeconds: TimeInterval = 300
@@ -70,60 +99,166 @@ final class AppModel: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
-        if let saved = defaults.string(forKey: "clientID"), !saved.isEmpty {
-            clientID = saved
-        } else {
-            let value = UUID().uuidString.lowercased()
-            defaults.set(value, forKey: "clientID")
-            clientID = value
-        }
         defaultModelID = defaults.string(forKey: "defaultModelID") ?? ModelOption.defaultID
-        claimID = defaults.string(forKey: "sessionClaimID") ?? ""
+        themeMode = ThemeMode(rawValue: defaults.string(forKey: "themeMode") ?? "") ?? .system
+        replyAlertsEnabled = defaults.bool(forKey: "replyAlertsEnabled")
+        buffyChatID = defaults.string(forKey: "buffyChatID")?.nilIfEmpty
 
-        var loaded = ChatPersistence.load()
-        for chatIndex in loaded.indices {
-            for messageIndex in loaded[chatIndex].messages.indices where loaded[chatIndex].messages[messageIndex].status == .streaming {
-                loaded[chatIndex].messages[messageIndex].status = .stopped
+        _ = CookieStore.restore()
+        let cachedModels = ModelCatalogCache.load()
+        if !cachedModels.isEmpty {
+            models = cachedModels
+        }
+
+        // Local-only v2 chats (including the fake local Buffy) are obsolete:
+        // every chat is now a real freebuff.com cloud chat.
+        LocalChatStore.clear()
+
+        var cached = CloudCacheStore.load()
+        for chatIndex in cached.indices {
+            for messageIndex in cached[chatIndex].messages.indices where cached[chatIndex].messages[messageIndex].status == .streaming {
+                cached[chatIndex].messages[messageIndex].status = .stopped
             }
         }
-        chats = CloudCacheStore.load() + loaded
+        chats = cached
+        refreshStorageStats()
 
-        if let savedUser = KeychainStore.load(), !savedUser.authToken.isEmpty {
+        let savedUser = KeychainStore.load()
+        let hasSession = CookieStore.hasAuthCookie() || savedUser?.authToken.nilIfEmpty != nil
+        if let savedUser, hasSession {
             user = savedUser
-            if let latest = loaded.sorted(by: { $0.updatedAt > $1.updatedAt }).first {
+            api.token = savedUser.authToken.nilIfEmpty
+            if let latest = chats.sorted(by: { $0.updatedAt > $1.updatedAt }).first {
                 currentChatID = latest.id
                 selectedMode = latest.mode
             }
             Task { [weak self] in
-                guard let self else { return }
-                await self.validateSavedToken()
-                if self.user != nil {
-                    self.refreshCloud(force: true)
-                }
+                await self?.bootstrapSession()
+            }
+        } else if CookieStore.hasAuthCookie() {
+            Task { [weak self] in
+                await self?.bootstrapSession()
             }
         }
     }
 
-    // MARK: Account validation
+    private func bootstrapSession() async {
+        let ok = await validateSession()
+        guard ok, user != nil else { return }
+        refreshCloud(force: true)
+        loadModels(force: false)
+        loadBuffy(force: true)
+    }
 
-    private func validateSavedToken() async {
-        guard let token = user?.authToken else { return }
+    // MARK: Session validation
+
+    @discardableResult
+    private func validateSession() async -> Bool {
+        let api = self.api
         do {
-            let fresh = try await api.me(token: token)
-            guard var current = user, current.authToken == token else { return }
-            if let id = fresh.id?.nilIfEmpty { current.id = id }
-            if let email = fresh.email?.nilIfEmpty { current.email = email }
-            if let name = fresh.name?.nilIfEmpty { current.name = name }
-            user = current
-            KeychainStore.save(current)
-        } catch let error as APIError where error.status == 401 {
+            let auth = try await api.workspaceAuth()
+            if let workspaceUser = auth.user, !workspaceUser.id.isEmpty {
+                applyWorkspaceUser(workspaceUser)
+                if user == nil {
+                    completeLogin(LoginUser(id: workspaceUser.id, name: workspaceUser.name, email: workspaceUser.email, authToken: ""))
+                }
+                return true
+            }
+            // The workspace auth route does not know this session; a stored
+            // bearer token may still work on the workspace gateway.
+            if await validateWithBearer() { return true }
+            if auth.pending == true { return user != nil }
             signOut(reason: "Your sign-in expired. Please sign in again.")
+            return false
+        } catch let error as APIError where error.status == 401 || error.status == 403 {
+            if await validateWithBearer() { return true }
+            signOut(reason: "Your sign-in expired. Please sign in again.")
+            return false
         } catch {
-            // No network: keep the saved sign-in and try again on the next send.
+            // Network problem: keep the saved sign-in and try again later.
+            return user != nil
         }
     }
 
-    // MARK: Login
+    /// Checks the optional CLI browser-code token against the workspace
+    /// gateway (workspace auth, then the history endpoint).
+    private func validateWithBearer() async -> Bool {
+        guard let token = user?.authToken.nilIfEmpty else { return false }
+        let bearerAPI = WebAPI(token: token, forceBearer: true)
+        do {
+            let auth = try await bearerAPI.workspaceAuth()
+            if let workspaceUser = auth.user, !workspaceUser.id.isEmpty {
+                CookieStore.clear()
+                applyWorkspaceUser(workspaceUser, token: token)
+                if user == nil {
+                    completeLogin(LoginUser(id: workspaceUser.id, name: workspaceUser.name, email: workspaceUser.email, authToken: token))
+                }
+                return true
+            }
+            if (try? await bearerAPI.cloudChatsPage(limit: 1)) != nil {
+                CookieStore.clear()
+                api.token = token
+                await refreshProfileWithCLI(token: token)
+                return true
+            }
+        } catch {
+            return false
+        }
+        return false
+    }
+
+    private func refreshProfileWithCLI(token: String) async {
+        guard let fresh = try? await cliAPI.me(token: token) else { return }
+        guard var account = user else { return }
+        if let id = fresh.id?.nilIfEmpty { account.id = id }
+        if let email = fresh.email?.nilIfEmpty { account.email = email }
+        if let name = fresh.name?.nilIfEmpty { account.name = name }
+        user = account
+        KeychainStore.save(account)
+    }
+
+    private func applyWorkspaceUser(_ workspaceUser: WorkspaceUser, token: String? = nil) {
+        var account = user ?? LoginUser(id: workspaceUser.id, name: workspaceUser.name, email: workspaceUser.email, authToken: token ?? "")
+        if !workspaceUser.id.isEmpty { account.id = workspaceUser.id }
+        if let name = workspaceUser.name?.nilIfEmpty { account.name = name }
+        if let email = workspaceUser.email?.nilIfEmpty { account.email = email }
+        if let token { account.authToken = token }
+        user = account
+        api.token = account.authToken.nilIfEmpty
+        KeychainStore.save(account)
+    }
+
+    func refreshAccount() {
+        guard user != nil else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            _ = await self.validateSession()
+            if self.user != nil {
+                self.loadModels(force: true)
+            }
+        }
+    }
+
+    // MARK: Login (web in-app browser + optional browser code)
+
+    func beginWebLogin() {
+        loginError = nil
+        statusNotice = nil
+        showWebLogin = true
+    }
+
+    func cancelWebLogin() {
+        showWebLogin = false
+    }
+
+    /// Called by the in-app web sign-in after freebuff.com set its session cookies.
+    func finishWebLogin(user workspaceUser: WorkspaceUser, cookies: [HTTPCookie]) {
+        CookieStore.save(cookies)
+        showWebLogin = false
+        var account = LoginUser(id: workspaceUser.id, name: workspaceUser.name, email: workspaceUser.email, authToken: "")
+        if account.id.isEmpty { account.id = "me" }
+        completeLogin(account)
+    }
 
     func beginLogin() {
         guard !isLoginPending else { return }
@@ -131,9 +266,10 @@ final class AppModel: ObservableObject {
         statusNotice = nil
         isLoginPending = true
         let fingerprintId = "freebuff-lite-ios-" + UUID().uuidString.lowercased()
-        Task {
+        Task { [weak self] in
+            guard let self else { return }
             do {
-                let code = try await api.requestLoginCode(fingerprintId: fingerprintId)
+                let code = try await self.cliAPI.requestLoginCode(fingerprintId: fingerprintId)
                 guard let url = URL(string: code.loginUrl) else {
                     throw APIError(status: 200, code: "bad_response", message: "Freebuff sent an invalid sign-in link.")
                 }
@@ -145,12 +281,12 @@ final class AppModel: ObservableObject {
                     expiresAt: Date().addingTimeInterval(expiresInSeconds > 0 ? expiresInSeconds : 3600),
                     loginUrl: url
                 )
-                pendingLogin = pending
-                loginSheet = LoginSheetItem(url: url)
-                startLoginPolling()
+                self.pendingLogin = pending
+                self.loginSheet = LoginSheetItem(url: url)
+                self.startLoginPolling()
             } catch {
-                isLoginPending = false
-                loginError = errorText(error)
+                self.isLoginPending = false
+                self.loginError = self.errorTextFor(error)
             }
         }
     }
@@ -188,13 +324,13 @@ final class AppModel: ObservableObject {
                     return
                 }
                 do {
-                    let result = try await self.api.pollLogin(
+                    let result = try await self.cliAPI.pollLogin(
                         fingerprintId: pending.fingerprintId,
                         fingerprintHash: pending.fingerprintHash,
                         expiresAt: pending.expiresAtRaw
                     )
                     if case .approved(let loggedIn) = result {
-                        self.finishLogin(loggedIn)
+                        self.finishCLILogin(loggedIn)
                         return
                     }
                 } catch let error as APIError where [400, 404, 410].contains(error.status) {
@@ -216,42 +352,76 @@ final class AppModel: ObservableObject {
         loginError = message
     }
 
-    private func finishLogin(_ loggedIn: LoginUser) {
+    private func finishCLILogin(_ loggedIn: LoginUser) {
         loginPollTask?.cancel()
         loginPollTask = nil
         pendingLogin = nil
         loginSheet = nil
         isLoginPending = false
-        loginError = nil
-        statusNotice = nil
-        var account = loggedIn
+        Task { [weak self] in
+            guard let self else { return }
+            var account = loggedIn
+            if account.id.isEmpty { account.id = "me" }
+            let bearerAPI = WebAPI(token: account.authToken, forceBearer: true)
+            var accepted = false
+            do {
+                let auth = try await bearerAPI.workspaceAuth()
+                if let workspaceUser = auth.user, !workspaceUser.id.isEmpty {
+                    account.id = workspaceUser.id
+                    if let name = workspaceUser.name?.nilIfEmpty { account.name = name }
+                    if let email = workspaceUser.email?.nilIfEmpty { account.email = email }
+                    accepted = true
+                } else if (try? await bearerAPI.cloudChatsPage(limit: 1)) != nil {
+                    accepted = true
+                }
+            } catch let error as APIError where error.status == 401 || error.status == 403 {
+                if (try? await bearerAPI.cloudChatsPage(limit: 1)) != nil {
+                    accepted = true
+                } else {
+                    self.loginError = "This browser sign-in is not accepted by freebuff.com's workspace. Use “Sign in at freebuff.com” instead."
+                }
+            } catch {
+                // Network problem: keep the sign-in; requests retry once online.
+                accepted = true
+            }
+            if accepted {
+                CookieStore.clear()
+                self.completeLogin(account)
+            }
+        }
+    }
+
+    private func completeLogin(_ account: LoginUser) {
+        var account = account
         if account.id.isEmpty { account.id = "me" }
         user = account
+        api.token = account.authToken.nilIfEmpty
         KeychainStore.save(account)
-        activeSession = nil
+        loginError = nil
+        statusNotice = nil
         cloudTranscriptLoaded = [:]
-        if currentChatID == nil, let latest = chats.filter({ !$0.isCloud }).sorted(by: { $0.updatedAt > $1.updatedAt }).first {
+        cloudLastRefresh = nil
+        if currentChatID == nil, let latest = chats.sorted(by: { $0.updatedAt > $1.updatedAt }).first {
             currentChatID = latest.id
             selectedMode = latest.mode
         }
         refreshCloud(force: true)
+        loadModels(force: true)
+        loadBuffy(force: true)
     }
 
     func signOut(reason: String? = nil) {
         streamingTask?.cancel()
         streamingTask = nil
+        activeRunID = nil
         loginPollTask?.cancel()
         loginPollTask = nil
         pendingLogin = nil
         loginSheet = nil
         isLoginPending = false
+        showWebLogin = false
         isStreaming = false
         streamingChatID = nil
-        streamText = ""
-        streamReasoning = ""
-        activeSession = nil
-        claimID = ""
-        UserDefaults.standard.removeObject(forKey: "sessionClaimID")
         cloudRefreshTask?.cancel()
         cloudRefreshTask = nil
         for task in cloudTranscriptTasks.values { task.cancel() }
@@ -262,15 +432,124 @@ final class AppModel: ObservableObject {
         cloudError = nil
         cloudLoadingChatIDs = []
         cloudChatErrors = [:]
+        buffyTask?.cancel()
+        buffyTask = nil
+        usageTask?.cancel()
+        usageTask = nil
+        usageLastLoaded = nil
+        buffyChatID = nil
+        buffyInfo = nil
+        buffyLoading = false
+        buffyError = nil
+        usageStatus = nil
+        usageSummary = nil
+        usageLoading = false
+        usageError = nil
+        greetedBuffyIDs = []
+        UserDefaults.standard.removeObject(forKey: "buffyChatID")
         user = nil
+        api.token = nil
         currentChatID = nil
         chats = []
-        ChatPersistence.save([])
-        CloudCacheStore.save([])
+        CloudCacheStore.clearChats()
+        CookieStore.clear()
         KeychainStore.clear()
         loginError = nil
         loginSheet = nil
         statusNotice = reason
+        refreshStorageStats()
+    }
+
+    // MARK: Models
+
+    /// The default model for new chats, resolved against the server catalog.
+    func defaultModel() -> ModelOption {
+        if let resolved = ModelOption.resolve(defaultModelID, in: models) { return resolved }
+        if let first = models.first { return first }
+        return ModelOption.byID(defaultModelID)
+    }
+
+    private func modelForChat(_ chat: Chat) -> ModelOption {
+        if !chat.modelID.isEmpty {
+            if let resolved = ModelOption.resolve(chat.modelID, in: models) { return resolved }
+            if chat.isCloud || !chat.messages.isEmpty { return ModelOption.byID(chat.modelID) }
+        }
+        return defaultModel()
+    }
+
+    var activeModel: ModelOption {
+        if let chat = currentChat {
+            return modelForChat(chat)
+        }
+        return defaultModel()
+    }
+
+    func selectModel(_ id: String) {
+        let model = ModelOption.resolve(id, in: models) ?? ModelOption.byID(id)
+        defaultModelID = model.key
+        UserDefaults.standard.set(model.key, forKey: "defaultModelID")
+        if let index = chats.firstIndex(where: { $0.id == currentChatID }), streamingChatID != chats[index].id {
+            chats[index].modelID = model.key
+            if chats[index].isCloud {
+                CloudCacheStore.save(chats)
+            }
+        }
+    }
+
+    func selectDefaultModel(_ id: String) {
+        let model = ModelOption.resolve(id, in: models) ?? ModelOption.byID(id)
+        defaultModelID = model.key
+        UserDefaults.standard.set(model.key, forKey: "defaultModelID")
+        if let index = chats.firstIndex(where: { $0.id == currentChatID }),
+           streamingChatID != chats[index].id,
+           chats[index].messages.isEmpty,
+           chats[index].mode != .buffy {
+            chats[index].modelID = model.key
+        }
+    }
+
+    private func reconcileDefaultModel() {
+        guard !models.isEmpty else { return }
+        if ModelOption.resolve(defaultModelID, in: models) == nil {
+            defaultModelID = models[0].key
+            UserDefaults.standard.set(defaultModelID, forKey: "defaultModelID")
+        }
+    }
+
+    func loadModels(force: Bool) {
+        guard user != nil else { return }
+        if modelsLoading { return }
+        if !force, modelsError == nil, !models.isEmpty, models != ModelOption.fallback { return }
+        modelsLoading = true
+        modelsError = nil
+        let api = self.api
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let fresh = try await api.models()
+                if Task.isCancelled { return }
+                if !fresh.isEmpty {
+                    self.models = fresh
+                    ModelCatalogCache.save(fresh)
+                    self.reconcileDefaultModel()
+                } else if self.models.isEmpty {
+                    self.models = ModelOption.fallback
+                }
+                self.modelsError = nil
+            } catch {
+                if Task.isCancelled { return }
+                if let apiError = error as? APIError, apiError.status == 401 {
+                    self.modelsError = "Sign in again to load models."
+                } else {
+                    self.modelsError = self.errorTextFor(error)
+                }
+                if self.models.isEmpty {
+                    self.models = ModelOption.fallback
+                }
+            }
+            self.modelsLoading = false
+            self.refreshStorageStats()
+        }
     }
 
     // MARK: Chats
@@ -280,11 +559,9 @@ final class AppModel: ObservableObject {
         return chats.first(where: { $0.id == id })
     }
 
-    var activeModel: ModelOption {
-        if let chat = currentChat, !chat.isCloud, !chat.modelID.isEmpty {
-            return ModelOption.byID(chat.modelID)
-        }
-        return ModelOption.byID(defaultModelID)
+    var buffyChat: Chat? {
+        if let id = buffyChatID, let match = chats.first(where: { $0.cloudID == id }) { return match }
+        return chats.first(where: { $0.mode == .buffy })
     }
 
     /// Chats of one section: pinned first, then newest first.
@@ -301,28 +578,49 @@ final class AppModel: ObservableObject {
         selectedMode = chat.mode
         if let cloudID = chat.cloudID, let current = chats.first(where: { $0.id == chat.id }) {
             loadCloudTranscriptIfNeeded(cloudID: cloudID, chat: current, force: false)
+        } else if chat.mode == .buffy, buffyChatID == nil {
+            loadBuffy(force: false)
         }
     }
 
     func openBuffy() {
         selectedMode = .buffy
-        if let latest = chats(in: .buffy).first(where: { !$0.isCloud }) {
-            currentChatID = latest.id
-        } else {
-            newChat(mode: .buffy)
+        if let id = buffyChatID {
+            let chat = ensureBuffyChat(id: id, info: buffyInfo)
+            currentChatID = chat.id
+            if let current = chats.first(where: { $0.id == chat.id }) {
+                loadCloudTranscriptIfNeeded(cloudID: id, chat: current, force: false)
+            }
+            return
         }
+        if let existing = chats.first(where: { $0.mode == .buffy }) {
+            currentChatID = existing.id
+            if let cloudID = existing.cloudID, let current = chats.first(where: { $0.id == existing.id }) {
+                loadCloudTranscriptIfNeeded(cloudID: cloudID, chat: current, force: false)
+            } else {
+                loadBuffy(force: true)
+            }
+            return
+        }
+        let chat = Chat(mode: .buffy, title: "Buffy", modelID: defaultModel().key)
+        chats.insert(chat, at: 0)
+        currentChatID = chat.id
+        loadBuffy(force: true)
     }
 
     func newChat(mode: ChatMode) {
+        guard mode != .buffy else {
+            openBuffy()
+            return
+        }
         selectedMode = mode
         if let empty = chats.first(where: { !$0.isCloud && $0.mode == mode && $0.messages.isEmpty }) {
             currentChatID = empty.id
             return
         }
-        let chat = Chat(mode: mode, modelID: defaultModelID)
+        let chat = Chat(mode: mode, title: "", modelID: defaultModel().key)
         chats.insert(chat, at: 0)
         currentChatID = chat.id
-        persist()
     }
 
     func delete(chatID: UUID) {
@@ -330,358 +628,476 @@ final class AppModel: ObservableObject {
         if streamingChatID == chatID { stop() }
         chats.removeAll { $0.id == chatID }
         if currentChatID == chatID { currentChatID = nil }
-        persist()
     }
 
-    func selectModel(_ id: String) {
-        defaultModelID = id
-        UserDefaults.standard.set(id, forKey: "defaultModelID")
-        if let index = chats.firstIndex(where: { $0.id == currentChatID }), !chats[index].isCloud, chats[index].messages.isEmpty {
-            chats[index].modelID = id
-            persist()
-        }
-    }
-
-    // MARK: Sending (local free chats)
+    // MARK: Sending (cloud sends for every chat)
 
     func send(text: String) {
         guard user != nil, streamingChatID == nil else { return }
         let trimmed = text.trimmed
         guard !trimmed.isEmpty else { return }
         let chatID = ensureChatForSending()
-        guard let index = chats.firstIndex(where: { $0.id == chatID }), !chats[index].isCloud else { return }
-
-        // Drop a failed or stopped tail so a new try does not stack on it.
+        guard let index = chats.firstIndex(where: { $0.id == chatID }) else { return }
         if let last = chats[index].messages.last, last.role == .assistant, last.status == .failed || last.status == .stopped {
             chats[index].messages.removeLast()
         }
-
+        let model = modelForChat(chats[index])
         chats[index].messages.append(ChatMessage(role: .user, text: trimmed))
-        if chats[index].title.isEmpty { chats[index].title = Self.makeTitle(from: trimmed) }
+        if chats[index].title.trimmed.isEmpty, chats[index].mode != .buffy {
+            chats[index].title = Self.makeTitle(from: trimmed)
+        }
+        chats[index].modelID = model.key
         chats[index].updatedAt = Date()
-
-        let history = buildHistory(messages: chats[index].messages)
-        appendPlaceholderAndStart(chatID: chatID, history: history)
+        var placeholder = ChatMessage(role: .assistant, status: .streaming)
+        placeholder.modelName = model.name
+        chats[index].messages.append(placeholder)
+        startCloudSend(chatID: chatID, prompt: trimmed, model: model)
     }
 
     func retry() {
         guard user != nil, streamingChatID == nil, let chatID = currentChatID,
-              let index = chats.firstIndex(where: { $0.id == chatID }), !chats[index].isCloud else { return }
+              let index = chats.firstIndex(where: { $0.id == chatID }) else { return }
         guard let last = chats[index].messages.last, last.role == .assistant,
               last.status == .failed || last.status == .stopped else { return }
         chats[index].messages.removeLast()
-        guard chats[index].messages.contains(where: { $0.role == .user }) else {
-            persist()
+        guard let userIndex = chats[index].messages.lastIndex(where: { $0.role == .user }) else {
+            CloudCacheStore.save(chats)
             return
         }
-        chats[index].updatedAt = Date()
-        let history = buildHistory(messages: chats[index].messages)
-        appendPlaceholderAndStart(chatID: chatID, history: history)
+        let prompt = chats[index].messages[userIndex].text
+        guard !prompt.trimmed.isEmpty else { return }
+        if userIndex < chats[index].messages.count - 1 {
+            chats[index].messages.removeSubrange((userIndex + 1)...)
+        }
+        chats[index].messages.remove(at: userIndex)
+        send(text: prompt)
+    }
+
+    func retryBuffy() {
+        if let id = buffyChatID, let current = chats.first(where: { $0.cloudID == id }) {
+            loadCloudTranscriptIfNeeded(cloudID: id, chat: current, force: true)
+        } else {
+            loadBuffy(force: true)
+        }
     }
 
     func stop() {
+        guard streamingChatID != nil else { return }
+        let runID = activeRunID
         streamingTask?.cancel()
+        if let runID = runID?.nilIfEmpty {
+            let api = self.api
+            Task.detached { await api.cancelRun(runID: runID) }
+        }
     }
 
     private func ensureChatForSending() -> UUID {
-        if let chat = currentChat, !chat.isCloud { return chat.id }
+        if let chat = currentChat {
+            if chat.mode == .buffy, chat.isCloud, let id = buffyChatID, chat.cloudID != id {
+                // Use the real Buffy thread id.
+                if let index = chats.firstIndex(where: { $0.id == chat.id }) {
+                    chats[index].cloudID = id
+                }
+            }
+            return chat.id
+        }
         if let empty = chats.first(where: { !$0.isCloud && $0.mode == selectedMode && $0.messages.isEmpty }) {
             currentChatID = empty.id
             return empty.id
         }
-        let chat = Chat(mode: selectedMode, modelID: defaultModelID)
+        let mode = selectedMode
+        let chat = Chat(mode: mode, title: mode == .buffy ? "Buffy" : "", modelID: defaultModel().key)
         chats.insert(chat, at: 0)
         currentChatID = chat.id
-        persist()
         return chat.id
     }
 
-    private func appendPlaceholderAndStart(chatID: UUID, history: [WireMessage]) {
-        guard let index = chats.firstIndex(where: { $0.id == chatID }) else { return }
-        let model = ModelOption.byID(chats[index].modelID)
-        var placeholder = ChatMessage(role: .assistant, status: .streaming)
-        placeholder.modelName = model.name
-        chats[index].messages.append(placeholder)
-        persist()
-        startStream(chatID: chatID, modelID: model.id, history: history)
-    }
-
-    private func buildHistory(messages: [ChatMessage]) -> [WireMessage] {
-        var out: [WireMessage] = []
-        for message in messages {
-            switch message.role {
-            case .user:
-                if !message.text.isEmpty {
-                    out.append(WireMessage(role: "user", content: message.text))
-                }
-            case .assistant:
-                if message.status == .done || message.status == .stopped, !message.text.isEmpty {
-                    out.append(WireMessage(role: "assistant", content: message.text))
-                }
-            }
-        }
-        if out.count > 40 { out = Array(out.suffix(40)) }
-        while let first = out.first, first.role != "user" { out.removeFirst() }
-        return out
-    }
-
-    private static func makeTitle(from text: String) -> String {
-        let flat = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        if flat.count <= 48 { return flat }
-        return String(flat.prefix(48)).trimmed + "…"
-    }
-
-    // MARK: Free session (CLI multi-session flow)
-
-    private func newClaimID() -> String {
-        let value = "cli:" + UUID().uuidString.lowercased()
-        claimID = value
-        UserDefaults.standard.set(value, forKey: "sessionClaimID")
-        return value
-    }
-
-    private func attemptID(for claim: String) -> String? {
-        guard claim.hasPrefix("cli:") else { return nil }
-        let id = String(claim.dropFirst(4))
-        return id.isEmpty ? nil : id
-    }
-
-    /// Returns an active free-mode session for the model, admitting a new one
-    /// when needed. Follows the CLI's requestFreebuffSession flow
-    /// (`cli/src/utils/freebuff-session-api.ts`) in fallback mode:
-    /// GET /api/v1/freebuff/session, DELETE the old claim when the model
-    /// changes, then POST /api/v1/freebuff/session/admission for the model.
-    private func ensureSession(modelID: String) async throws -> ActiveSession {
-        if let current = activeSession, current.model == modelID, current.expiresAt > Date().addingTimeInterval(60) {
-            return current
-        }
-        activeSession = nil
-        guard let token = user?.authToken else {
-            throw APIError(status: 401, code: "unauthorized", message: "You are not signed in.")
-        }
-        var claim = claimID
-        if claim.isEmpty { claim = newClaimID() }
-
-        let existing = try await api.getSession(token: token, claimID: claim)
-        switch existing.status {
-        case "active":
-            let sameModel = existing.model == modelID
-            if sameModel, existing.expiryDate > Date().addingTimeInterval(60) {
-                let session = ActiveSession(
-                    model: existing.model ?? modelID,
-                    instanceID: existing.instanceId?.nilIfEmpty ?? claim,
-                    expiresAt: existing.expiryDate
-                )
-                activeSession = session
-                return session
-            }
-            // This claim holds an hour on another model (or one about to end):
-            // end it first, like the CLI does when the user picks a new model.
-            let released = try await api.releaseSession(token: token, claimID: claim, attemptID: attemptID(for: claim))
-            let endStatus = released.status
-            guard endStatus == "ended" || endStatus == "none" || endStatus == "superseded" else {
-                throw APIError(
-                    status: 0,
-                    code: endStatus,
-                    message: released.message ?? "Freebuff did not confirm that the previous free session ended. Tap Try again to continue."
-                )
-            }
-            claim = newClaimID()
-        case "none", "ended", "superseded":
-            // No live session on this claim. A used claim is single-use, so
-            // admit the new hour on a fresh claim id.
-            claim = newClaimID()
-        default:
-            throw APIError.sessionRefusal(existing)
-        }
-
-        let admitted = try await api.admitSession(
-            token: token,
-            modelID: modelID,
-            claimID: claim,
-            attemptID: attemptID(for: claim)
-        )
-        if admitted.status == "purchase_claim_released" {
-            _ = newClaimID()
-            throw APIError.sessionRefusal(admitted)
-        }
-        guard admitted.status == "active" else {
-            throw APIError.sessionRefusal(admitted)
-        }
-        let instanceID = admitted.instanceId?.nilIfEmpty ?? claim
-        if instanceID != claim {
-            claimID = instanceID
-            UserDefaults.standard.set(instanceID, forKey: "sessionClaimID")
-        }
-        let session = ActiveSession(
-            model: admitted.model ?? modelID,
-            instanceID: instanceID,
-            expiresAt: admitted.expiryDate
-        )
-        activeSession = session
-        return session
-    }
-
-    // MARK: Streaming
-
-    private func startStream(chatID: UUID, modelID: String, history: [WireMessage]) {
-        guard let token = user?.authToken,
-              let chat = chats.first(where: { $0.id == chatID }),
-              !chat.isCloud else { return }
-        let option = ModelOption.byID(modelID)
-        let agentID = option.agentID.isEmpty ? ModelOption.byID(ModelOption.defaultID).agentID : option.agentID
-        var wire: [WireMessage] = [WireMessage(role: "system", content: chat.mode.systemPrompt)]
-        wire.append(contentsOf: history)
-        let client = clientID
-
-        streamText = ""
-        streamReasoning = ""
-        lastFlushAt = .distantPast
-        streamStartedAt = Date()
+    private func startCloudSend(chatID: UUID, prompt: String, model: ModelOption) {
+        let api = self.api
+        let startedAt = Date()
+        streamStartedAt = startedAt
         isStreaming = true
         streamingChatID = chatID
-
         streamingTask = Task { [weak self] in
             guard let self else { return }
-            var attempt = 0
-            var runID: String?
-            var finalStatus = "failed"
-            var finalError: String?
-            var stopped = false
-            var authExpired = false
-
-            while true {
-                attempt += 1
-                do {
-                    // 1. A live free-mode session for this model.
-                    let session = try await self.ensureSession(modelID: modelID)
-                    // 2. A real run on the server. chat/completions rejects a
-                    //    run id that was not created here.
-                    let run: String
-                    if let existing = runID {
-                        run = existing
+            let runIDValue = UUID().uuidString.lowercased()
+            self.activeRunID = runIDValue
+            do {
+                guard let index = self.chats.firstIndex(where: { $0.id == chatID }) else {
+                    throw APIError(status: 0, code: "chat_missing", message: "This chat is no longer available.")
+                }
+                let chat = self.chats[index]
+                var workspaceID: String
+                var existingChat = false
+                if let cloudID = chat.cloudID?.nilIfEmpty {
+                    workspaceID = cloudID
+                    existingChat = true
+                } else if chat.mode == .buffy {
+                    let info: BuffyInfo
+                    if let cachedID = self.buffyChatID?.trimmed.nilIfEmpty {
+                        info = BuffyInfo(chatId: cachedID, started: self.buffyInfo?.started, onboarding: self.buffyInfo?.onboarding)
                     } else {
-                        run = try await self.api.startAgentRun(token: token, agentID: agentID)
-                        runID = run
+                        info = try await api.buffy(tz: TimeZone.current.identifier)
                     }
-                    // 3. Stream the reply.
-                    let stream = self.api.streamChat(
-                        token: token,
-                        modelID: modelID,
-                        messages: wire,
-                        clientID: client,
-                        runID: run,
-                        sessionID: session.instanceID
+                    guard let buffyID = info.chatId?.trimmed.nilIfEmpty, Self.isValidBuffyID(buffyID) else {
+                        throw APIError(status: 0, code: "buffy_unavailable", message: "Buffy is not available for this account right now.")
+                    }
+                    workspaceID = buffyID
+                    self.applyBuffyInfo(info, fallbackID: buffyID)
+                    _ = self.ensureBuffyChat(id: buffyID, info: info)
+                    existingChat = true
+                } else {
+                    workspaceID = UUID().uuidString.lowercased()
+                }
+
+                // Reuse or release the session instance from the chat attachment.
+                var projectID: String? = chat.cloudProjectID?.nilIfEmpty
+                var instanceID = UUID().uuidString.lowercased()
+                var releaseID: String?
+                if existingChat {
+                    if let attachment = try await api.cloudAttachment(chatID: workspaceID) {
+                        if let chatProject = attachment.chat?.projectId?.nilIfEmpty { projectID = chatProject }
+                        if attachment.chat?.resourceLimited == true {
+                            throw APIError(status: 409, code: "resource_limited", message: "Your cloud environment has reached its resource limit. Open this chat in the Desktop app to continue locally.")
+                        }
+                        if let latest = attachment.chat?.latestRun, latest.isActive {
+                            throw APIError(status: 409, code: "run_active", message: "This chat already has a response in progress. Wait for it to finish.")
+                        }
+                        if let oldInstance = attachment.instanceId?.trimmed.nilIfEmpty {
+                            let sessionModel = attachment.session?.model?.trimmed.nilIfEmpty
+                            let same = sessionModel == nil || Self.modelsMatch(sessionModel ?? "", model: model)
+                            if same {
+                                instanceID = oldInstance
+                            } else {
+                                releaseID = oldInstance
+                            }
+                        }
+                    }
+                }
+
+                if Task.isCancelled {
+                    try? await api.cancelRun(runID: runIDValue)
+                    throw CancellationError()
+                }
+
+                let body = CloudSendBody(
+                    gate: true,
+                    run: CloudSendRun(
+                        workspaceId: workspaceID,
+                        runId: runIDValue,
+                        instanceId: instanceID,
+                        prompt: prompt,
+                        model: model.wire,
+                        agentMode: "build",
+                        injectAgentsMd: true,
+                        projectId: projectID
+                    ),
+                    admission: CloudSendAdmission(
+                        wire: model.wire,
+                        model: model.key,
+                        attemptId: runIDValue,
+                        walletLimit: 0,
+                        catalog: model.catalog,
+                        release: releaseID
                     )
-                    for try await event in stream {
-                        if Task.isCancelled { break }
-                        self.consume(event, chatID: chatID)
+                )
+                let response = try await api.cloudSend(body)
+                if Task.isCancelled {
+                    try? await api.cancelRun(runID: runIDValue)
+                    throw CancellationError()
+                }
+                if response.kind == "refused" {
+                    let refusal = response.admission
+                    throw APIError(
+                        status: 0,
+                        code: refusal?.status,
+                        message: refusal?.userMessage ?? "Couldn't start this session. Try again or choose another model."
+                    )
+                }
+
+                if let i = self.chats.firstIndex(where: { $0.id == chatID }) {
+                    self.chats[i].cloudID = workspaceID
+                    self.chats[i].modelID = model.key
+                    if self.chats[i].title.trimmed.isEmpty, self.chats[i].mode == .buffy {
+                        self.chats[i].title = "Buffy"
                     }
-                    if Task.isCancelled {
-                        stopped = true
-                        finalStatus = "cancelled"
-                    } else {
-                        finalStatus = "completed"
+                    if let projectID, self.chats[i].cloudProjectID == nil {
+                        self.chats[i].cloudProjectID = projectID
                     }
-                    break
-                } catch {
-                    if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
-                        stopped = true
-                        finalStatus = "cancelled"
-                        break
-                    }
-                    if let apiError = error as? APIError {
-                        if apiError.status == 401 {
-                            authExpired = true
-                            finalStatus = "failed"
-                            finalError = apiError.errorDescription
-                            break
-                        }
-                        if apiError.endsSession, attempt == 1, self.streamText.isEmpty, self.streamReasoning.isEmpty {
-                            // The session ended or was taken over: admit a new one and retry once.
-                            self.activeSession = nil
-                            continue
-                        }
-                        finalStatus = "failed"
-                        finalError = apiError.errorDescription
-                        break
-                    }
-                    finalStatus = "failed"
-                    finalError = self.errorText(error)
-                    break
+                    self.chats[i].updatedAt = Date()
+                }
+                CloudCacheStore.save(self.chats)
+                self.refreshStorageStats()
+
+                let accumulator = CloudRunAccumulator(prompt: prompt)
+                self.updateLiveMessage(chatID: chatID, accumulator: accumulator, model: model, status: .streaming)
+                await self.runStream(chatID: chatID, runID: runIDValue, initial: accumulator, model: model, startedAt: startedAt, api: api)
+            } catch {
+                let cancelled = Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
+                let emptyAccumulator = CloudRunAccumulator(prompt: prompt)
+                if cancelled {
+                    self.finishStream(chatID: chatID, accumulator: emptyAccumulator, stopped: true, errorText: nil, model: model, startedAt: startedAt)
+                } else if let apiError = error as? APIError, apiError.status == 401 || apiError.status == 403 {
+                    self.finishStream(chatID: chatID, accumulator: emptyAccumulator, stopped: false, errorText: "Your sign-in expired. Please sign in again.", model: model, startedAt: startedAt)
+                    self.signOut(reason: "Your sign-in expired. Please sign in again.")
+                } else {
+                    self.finishStream(chatID: chatID, accumulator: emptyAccumulator, stopped: false, errorText: self.errorTextFor(error), model: model, startedAt: startedAt)
                 }
             }
+        }
+    }
 
-            if let runID {
-                let status = finalStatus
-                let message = finalStatus == "failed" ? finalError : nil
-                Task { [weak self] in
-                    await self?.api.finishAgentRun(token: token, runID: runID, status: status, errorMessage: message)
+    private func runStream(chatID: UUID, runID: String, initial: CloudRunAccumulator, model: ModelOption, startedAt: Date, api: WebAPI) async {
+        var accumulator = initial
+        var lastStatus = "running"
+        var pageError: String?
+        var stopped = false
+        var errorText: String?
+        var authExpired = false
+        do {
+            let stream = api.runStreamPages(runID: runID, after: accumulator.lastEventID)
+            for try await page in stream {
+                if Task.isCancelled { break }
+                accumulator.apply(page.events)
+                lastStatus = page.status
+                if let value = page.error?.trimmed.nilIfEmpty { pageError = value }
+                updateLiveMessage(chatID: chatID, accumulator: accumulator, model: model, status: .streaming)
+            }
+            if Task.isCancelled {
+                stopped = true
+            } else if ["cancelled", "canceled", "stopped", "interrupted"].contains(lastStatus) {
+                stopped = true
+            } else if lastStatus == "failed" || lastStatus == "error" {
+                errorText = pageError ?? accumulator.firstError ?? "This turn failed in Freebuff Cloud."
+            } else if let value = pageError?.trimmed.nilIfEmpty, accumulator.displayText.trimmed.isEmpty {
+                errorText = value
+            } else if let value = accumulator.firstError?.trimmed.nilIfEmpty, lastStatus != "completed" {
+                errorText = value
+            }
+        } catch {
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                stopped = true
+            } else if let apiError = error as? APIError {
+                if apiError.status == 401 || apiError.status == 403 {
+                    authExpired = true
+                    errorText = "Your sign-in expired. Please sign in again."
+                } else {
+                    errorText = apiError.errorDescription ?? apiError.message
                 }
-            }
-            self.finishStream(chatID: chatID, errorText: finalError, stopped: stopped)
-            if authExpired {
-                self.signOut(reason: "Your sign-in expired. Please sign in again.")
+            } else {
+                errorText = errorTextFor(error)
             }
         }
-    }
-
-    private func consume(_ event: StreamEvent, chatID: UUID) {
-        switch event {
-        case .text(let value):
-            streamText += value
-        case .reasoning(let value):
-            streamReasoning += value
-        }
-        let now = Date()
-        if now.timeIntervalSince(lastFlushAt) >= 0.06 {
-            lastFlushAt = now
-            flushStream(chatID: chatID)
+        finishStream(chatID: chatID, accumulator: accumulator, stopped: stopped, errorText: errorText, model: model, startedAt: startedAt)
+        if authExpired {
+            signOut(reason: "Your sign-in expired. Please sign in again.")
         }
     }
 
-    private func flushStream(chatID: UUID) {
-        guard let index = chats.firstIndex(where: { $0.id == chatID }),
-              let lastIndex = chats[index].messages.indices.last,
-              chats[index].messages[lastIndex].role == .assistant else { return }
-        if chats[index].messages[lastIndex].text != streamText {
-            chats[index].messages[lastIndex].text = streamText
-        }
-        if chats[index].messages[lastIndex].reasoning != streamReasoning {
-            chats[index].messages[lastIndex].reasoning = streamReasoning
+    private func attachStream(chatID: UUID, runID: String, accumulator: CloudRunAccumulator, model: ModelOption) {
+        let api = self.api
+        let startedAt = Date()
+        streamStartedAt = startedAt
+        isStreaming = true
+        streamingChatID = chatID
+        activeRunID = runID
+        updateLiveMessage(chatID: chatID, accumulator: accumulator, model: model, status: .streaming)
+        streamingTask = Task { [weak self] in
+            guard let self else { return }
+            await self.runStream(chatID: chatID, runID: runID, initial: accumulator, model: model, startedAt: startedAt, api: api)
         }
     }
 
-    private func finishStream(chatID: UUID, errorText: String?, stopped: Bool) {
-        flushStream(chatID: chatID)
-        if let index = chats.firstIndex(where: { $0.id == chatID }),
-           let lastIndex = chats[index].messages.indices.last,
-           chats[index].messages[lastIndex].role == .assistant {
-            var message = chats[index].messages[lastIndex]
-            if let errorText, !errorText.isEmpty {
+    private func updateLiveMessage(chatID: UUID, accumulator: CloudRunAccumulator, model: ModelOption, status: ChatMessage.Status) {
+        guard let index = chats.firstIndex(where: { $0.id == chatID }) else { return }
+        let messageIndex: Int
+        if let last = chats[index].messages.indices.last,
+           chats[index].messages[last].role == .assistant,
+           chats[index].messages[last].status == .streaming {
+            messageIndex = last
+        } else {
+            var placeholder = ChatMessage(role: .assistant, status: .streaming)
+            placeholder.modelName = model.name
+            chats[index].messages.append(placeholder)
+            messageIndex = chats[index].messages.count - 1
+        }
+        chats[index].messages[messageIndex].text = accumulator.displayText
+        chats[index].messages[messageIndex].reasoning = accumulator.displayReasoning
+        chats[index].messages[messageIndex].status = status
+        if chats[index].messages[messageIndex].modelName == nil {
+            chats[index].messages[messageIndex].modelName = model.name
+        }
+        let tools = CloudTranscript.uniqueTools(accumulator.toolNames)
+        if !tools.isEmpty {
+            let shown = tools.prefix(6).joined(separator: ", ")
+            let more = tools.count > 6 ? " +\(tools.count - 6) more" : ""
+            chats[index].messages[messageIndex].note = "Used \(tools.count) tool\(tools.count == 1 ? "" : "s"): \(shown)\(more)"
+        }
+    }
+
+    private func finishStream(chatID: UUID, accumulator: CloudRunAccumulator, stopped: Bool, errorText: String?, model: ModelOption, startedAt: Date) {
+        if let index = chats.firstIndex(where: { $0.id == chatID }) {
+            let messageIndex: Int
+            if let last = chats[index].messages.indices.last, chats[index].messages[last].role == .assistant {
+                messageIndex = last
+            } else {
+                var placeholder = ChatMessage(role: .assistant, status: .streaming)
+                placeholder.modelName = model.name
+                chats[index].messages.append(placeholder)
+                messageIndex = chats[index].messages.count - 1
+            }
+            var message = chats[index].messages[messageIndex]
+            message.text = accumulator.displayText
+            message.reasoning = accumulator.displayReasoning
+            message.modelName = model.name
+            if let errorText = errorText?.trimmed.nilIfEmpty {
                 message.status = .failed
                 message.errorText = errorText
             } else if stopped {
                 message.status = .stopped
             } else {
                 message.status = .done
+                if message.text.trimmed.isEmpty && message.note == nil {
+                    message.text = "This turn has no text reply."
+                }
             }
-            message.duration = max(0, Date().timeIntervalSince(streamStartedAt))
-            chats[index].messages[lastIndex] = message
+            let tools = CloudTranscript.uniqueTools(accumulator.toolNames)
+            if !tools.isEmpty {
+                let shown = tools.prefix(6).joined(separator: ", ")
+                let more = tools.count > 6 ? " +\(tools.count - 6) more" : ""
+                message.note = "Used \(tools.count) tool\(tools.count == 1 ? "" : "s"): \(shown)\(more)"
+            }
+            message.duration = max(0, Date().timeIntervalSince(startedAt))
+            chats[index].messages[messageIndex] = message
+            chats[index].modelID = model.key
             chats[index].updatedAt = Date()
+            chats[index].cloudUpdatedAt = Date()
         }
         isStreaming = false
         streamingChatID = nil
         streamingTask = nil
-        streamText = ""
-        streamReasoning = ""
-        persist()
+        activeRunID = nil
+        CloudCacheStore.save(chats)
+        refreshStorageStats()
+        if errorText == nil, !stopped {
+            notifyReplyFinished(chatID: chatID)
+        }
     }
 
-    // MARK: Cloud history (read-only)
+    private static func modelsMatch(_ raw: String, model: ModelOption) -> Bool {
+        if raw == model.wire || raw == model.key { return true }
+        if let resolved = ModelOption.resolve(raw, in: [model]) { return resolved.key == model.key }
+        if let resolved = ModelOption.resolve(raw, in: ModelOption.fallback) {
+            return resolved.key == model.key || resolved.wire == model.wire
+        }
+        return false
+    }
+
+    // MARK: Buffy (real freebuff.com thread)
+
+    static func isValidBuffyID(_ id: String) -> Bool {
+        guard !id.isEmpty, id.count <= 140 else { return false }
+        let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+        return id.allSatisfy { allowed.contains($0) }
+    }
+
+    private func applyBuffyInfo(_ info: BuffyInfo, fallbackID: String? = nil) {
+        buffyInfo = info
+        if let id = info.chatId?.trimmed.nilIfEmpty, Self.isValidBuffyID(id) {
+            if let old = buffyChatID, old != id {
+                chats.removeAll { $0.mode == .buffy && $0.cloudID == old }
+                if let currentChatID, !chats.contains(where: { $0.id == currentChatID }) {
+                    self.currentChatID = nil
+                }
+            }
+            buffyChatID = id
+            UserDefaults.standard.set(id, forKey: "buffyChatID")
+        } else if buffyChatID == nil, let fallbackID = fallbackID, Self.isValidBuffyID(fallbackID) {
+            buffyChatID = fallbackID
+            UserDefaults.standard.set(fallbackID, forKey: "buffyChatID")
+        }
+    }
+
+    private func ensureBuffyChat(id: String, info: BuffyInfo?) -> Chat {
+        if let index = chats.firstIndex(where: { $0.cloudID == id }) {
+            chats[index].mode = .buffy
+            if chats[index].title.trimmed.isEmpty { chats[index].title = "Buffy" }
+            return chats[index]
+        }
+        if let placeholder = chats.firstIndex(where: { $0.mode == .buffy && $0.cloudID == nil }) {
+            chats[placeholder].cloudID = id
+            chats[placeholder].title = "Buffy"
+            if chats[placeholder].modelID.isEmpty { chats[placeholder].modelID = defaultModel().key }
+            return chats[placeholder]
+        }
+        var chat = Chat(
+            id: CloudIdentity.stableUUID(forCloudID: id),
+            mode: .buffy,
+            title: "Buffy",
+            modelID: defaultModel().key,
+            messages: [],
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+        chat.cloudID = id
+        chats.insert(chat, at: 0)
+        return chat
+    }
+
+    func loadBuffy(force: Bool = false) {
+        guard user != nil else { return }
+        if buffyTask != nil { return }
+        if !force, buffyInfo != nil, buffyChatID != nil { return }
+        buffyLoading = true
+        buffyError = nil
+        let api = self.api
+        let tz = TimeZone.current.identifier
+        buffyTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let info = try await api.buffy(tz: tz)
+                if Task.isCancelled { return }
+                self.applyBuffyInfo(info)
+                if let id = info.chatId?.trimmed.nilIfEmpty, Self.isValidBuffyID(id) {
+                    let chat = self.ensureBuffyChat(id: id, info: info)
+                    if self.currentChatID == nil {
+                        self.currentChatID = chat.id
+                        self.selectedMode = .buffy
+                    }
+                    if self.currentChatID == chat.id, let current = self.chats.first(where: { $0.id == chat.id }) {
+                        self.loadCloudTranscriptIfNeeded(cloudID: id, chat: current, force: false)
+                    }
+                } else {
+                    self.buffyError = "Buffy is not available for this account right now."
+                }
+            } catch {
+                if Task.isCancelled { return }
+                if let apiError = error as? APIError, apiError.status == 401 {
+                    self.buffyError = "Sign in again to open Buffy."
+                } else {
+                    self.buffyError = self.errorTextFor(error)
+                }
+            }
+            self.buffyLoading = false
+            self.buffyTask = nil
+        }
+    }
+
+    var buffySubtitle: String {
+        if let chat = buffyChat, streamingChatID == chat.id { return "Replying…" }
+        if buffyLoading && buffyChatID == nil { return "Loading…" }
+        if let error = buffyError?.trimmed.nilIfEmpty, buffyChatID == nil { return error }
+        if let chat = buffyChat, !chat.messages.isEmpty {
+            let when = TimeText.relative(chat.updatedAt)
+            return when.isEmpty ? "Message Buffy" : "Message Buffy · \(when)"
+        }
+        return "Message Buffy"
+    }
+
+    // MARK: Cloud chat list
 
     var hasCloudChats: Bool {
-        chats.contains(where: { $0.isCloud })
+        chats.contains(where: { $0.isCloud && $0.mode != .buffy })
     }
 
     func isCloudChatLoading(_ chat: Chat) -> Bool {
@@ -694,24 +1110,25 @@ final class AppModel: ObservableObject {
         return cloudChatErrors[cloudID]
     }
 
-    /// Loads the Cloud chat list when it is missing or older than a minute.
+    /// Loads the chat list, models and Buffy state when they are missing or stale.
     func refreshCloudIfStale() {
         refreshCloud(force: false)
+        loadModels(force: false)
+        loadBuffy(force: false)
     }
 
-    /// Loads the Cloud chat list and project list, then merges them into the
-    /// sidebar. `force` reloads even when the last load is recent.
     func refreshCloud(force: Bool) {
-        guard let token = user?.authToken else { return }
+        guard user != nil else { return }
         if cloudRefreshTask != nil { return }
         if !force, let last = cloudLastRefresh, Date().timeIntervalSince(last) < Self.cloudFreshSeconds { return }
         cloudLoading = true
         cloudError = nil
+        let api = self.api
         cloudRefreshTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let projects = try await self.api.cloudProjects(token: token)
-                let summaries = try await self.api.cloudChats(token: token)
+                let projects = try await api.cloudProjects()
+                let summaries = try await api.cloudChats()
                 if Task.isCancelled { return }
                 self.applyCloud(summaries: summaries, projects: projects)
                 self.cloudLastRefresh = Date()
@@ -720,7 +1137,7 @@ final class AppModel: ObservableObject {
                 if let apiError = error as? APIError, apiError.status == 401 {
                     self.cloudError = "Your sign-in is not valid. Sign out and sign in again."
                 } else {
-                    self.cloudError = self.errorText(error)
+                    self.cloudError = self.errorTextFor(error)
                 }
             }
             self.cloudLoading = false
@@ -729,16 +1146,17 @@ final class AppModel: ObservableObject {
     }
 
     private func cloudMode(for summary: CloudChatSummary, projectModes: [String: String], existing: Chat?, projectID: String?) -> ChatMode {
-        // Same rules as the official app (`common/src/desktop-cloud/workspace-mode.ts`).
         if summary.buffy { return .buffy }
         if summary.hasDeviceExecution { return .code }
-        guard let projectID else { return .chat }
-        if let projectMode = projectModes[projectID] {
-            return projectMode == "chat" ? .chat : .code
+        if let projectID {
+            if let projectMode = projectModes[projectID] {
+                return projectMode == "chat" ? .chat : .code
+            }
         }
-        if let existing, existing.cloudProjectID == projectID {
+        if let existing, existing.cloudProjectID == projectID, existing.mode != .buffy {
             return existing.mode
         }
+        guard projectID != nil else { return .chat }
         return .code
     }
 
@@ -751,12 +1169,12 @@ final class AppModel: ObservableObject {
         }
 
         var existingByCloudID: [String: Chat] = [:]
-        var local: [Chat] = []
+        var kept: [Chat] = []
         for chat in chats {
-            if let cloudID = chat.cloudID {
+            if let cloudID = chat.cloudID, cloudID != buffyChatID {
                 existingByCloudID[cloudID] = chat
             } else {
-                local.append(chat)
+                kept.append(chat)
             }
         }
 
@@ -764,6 +1182,8 @@ final class AppModel: ObservableObject {
         var seen = Set<String>()
         for summary in summaries {
             guard !summary.id.isEmpty, !seen.contains(summary.id) else { continue }
+            if summary.buffy { continue }
+            if summary.id == buffyChatID { continue }
             // Archived chats and side chats stay out of the main list, like
             // the official `listChats`.
             if summary.archivedAt?.nilIfEmpty != nil { continue }
@@ -781,36 +1201,44 @@ final class AppModel: ObservableObject {
                 ?? CloudDates.parse(summary.updatedAt)
                 ?? existing?.updatedAt
                 ?? Date()
-            let model = summary.latestRun?.model?.nilIfEmpty ?? existing?.modelID ?? ""
+            let summaryUpdated = CloudDates.parse(summary.updatedAt)
+            let summaryModel = summary.latestRun?.model?.trimmed.nilIfEmpty ?? ""
+            var modelID = summaryModel
+            if let existing, !existing.modelID.isEmpty, existing.cloudUpdatedAt == summaryUpdated {
+                // No new activity since the user picked a model in this chat.
+                modelID = existing.modelID
+            }
+            if modelID.isEmpty { modelID = existing?.modelID ?? defaultModel().key }
 
             var chat = existing ?? Chat(
                 id: CloudIdentity.stableUUID(forCloudID: summary.id),
                 mode: mode,
                 title: summary.title.trimmed,
-                modelID: model,
+                modelID: modelID,
                 messages: [],
                 createdAt: CloudDates.parse(summary.latestRun?.createdAt) ?? updated,
                 updatedAt: updated
             )
-            chat.mode = mode
+            chat.mode = mode == .buffy ? .chat : mode
             if !summary.title.trimmed.isEmpty { chat.title = summary.title.trimmed }
-            chat.modelID = model
+            chat.modelID = modelID
             chat.updatedAt = updated
             chat.cloudID = summary.id
             chat.cloudProjectID = projectID
             chat.projectName = projectName
             chat.cloudSharedBy = summary.sharedBy?.displayName
             chat.cloudHasDeviceExecution = summary.hasDeviceExecution
-            chat.cloudUpdatedAt = CloudDates.parse(summary.updatedAt)
+            chat.cloudUpdatedAt = summaryUpdated
             chat.isPinned = summary.pinnedAt?.nilIfEmpty != nil
             cloudChats.append(chat)
         }
 
-        chats = cloudChats + local
+        chats = cloudChats + kept
         if let currentChatID, !chats.contains(where: { $0.id == currentChatID }) {
             self.currentChatID = nil
         }
-        CloudCacheStore.save(cloudChats)
+        CloudCacheStore.save(chats)
+        refreshStorageStats()
     }
 
     private func transcriptSignature(_ chat: Chat) -> String {
@@ -821,7 +1249,7 @@ final class AppModel: ObservableObject {
     /// Loads one Cloud chat with its runs and events, then builds the
     /// transcript. Uses the cached messages when they are fresh.
     func loadCloudTranscriptIfNeeded(cloudID: String, chat: Chat, force: Bool) {
-        guard let token = user?.authToken else { return }
+        guard user != nil else { return }
         if cloudLoadingChatIDs.contains(cloudID) { return }
         let signature = transcriptSignature(chat)
         if !force, !chat.messages.isEmpty,
@@ -834,20 +1262,36 @@ final class AppModel: ObservableObject {
 
         cloudLoadingChatIDs.insert(cloudID)
         cloudChatErrors[cloudID] = nil
+        let api = self.api
+        let isBuffyChat = chat.mode == .buffy
+        let tz = TimeZone.current.identifier
         let task = Task { [weak self] in
             guard let self else { return }
             do {
-                let detail = try await self.api.cloudChat(token: token, id: cloudID)
-                let runs = try await self.api.cloudRuns(token: token, chatID: cloudID)
-                let turns = try await self.loadCloudTurns(token: token, runs: runs)
+                let detail = try await api.cloudChat(id: cloudID)
+                var runs = try await api.cloudRuns(chatID: cloudID)
+                if isBuffyChat, runs.isEmpty, self.buffyInfo?.onboarding?.stage == "greeting", !self.greetedBuffyIDs.contains(cloudID) {
+                    self.greetedBuffyIDs.insert(cloudID)
+                    do {
+                        let greetInfo = try await api.greetBuffy(tz: tz)
+                        if Task.isCancelled { return }
+                        self.applyBuffyInfo(greetInfo, fallbackID: cloudID)
+                        runs = try await api.cloudRuns(chatID: cloudID)
+                    } catch {
+                        self.greetedBuffyIDs.remove(cloudID)
+                        if Task.isCancelled { return }
+                        // Keep going with whatever runs exist.
+                    }
+                }
+                let result = try await self.loadCloudTurns(api: api, runs: runs)
                 if Task.isCancelled { return }
-                self.applyCloudTranscript(cloudID: cloudID, detail: detail, turns: turns)
+                self.applyCloudTranscript(cloudID: cloudID, detail: detail, turns: result.turns, activeSeed: result.activeSeed)
             } catch {
                 if Task.isCancelled { return }
                 if let apiError = error as? APIError, apiError.status == 401 {
                     self.cloudChatErrors[cloudID] = "Your sign-in is not valid. Sign out and sign in again."
                 } else {
-                    self.cloudChatErrors[cloudID] = self.errorText(error)
+                    self.cloudChatErrors[cloudID] = self.errorTextFor(error)
                 }
             }
             self.cloudLoadingChatIDs.remove(cloudID)
@@ -856,52 +1300,67 @@ final class AppModel: ObservableObject {
         cloudTranscriptTasks[cloudID] = task
     }
 
-    /// Reloads the Cloud chat shown on screen. Also retries a failed load.
     func reloadCloudTranscript() {
-        guard let current = currentChat, let cloudID = current.cloudID else { return }
-        loadCloudTranscriptIfNeeded(cloudID: cloudID, chat: current, force: true)
+        if let current = currentChat, let cloudID = current.cloudID {
+            cloudTranscriptLoaded[cloudID] = nil
+            loadCloudTranscriptIfNeeded(cloudID: cloudID, chat: current, force: true)
+        } else if currentChat?.mode == .buffy {
+            loadBuffy(force: true)
+        }
     }
 
     /// Fetches events for every run, a few runs at a time, and builds turns.
-    private func loadCloudTurns(token: String, runs: [CloudRun]) async throws -> [CloudTurn] {
+    private func loadCloudTurns(api: WebAPI, runs: [CloudRun]) async throws -> (turns: [CloudTurn], activeSeed: ActiveRunSeed?) {
         let ordered = runs.filter { !$0.id.isEmpty }.sorted { lhs, rhs in
             let left = lhs.startDate ?? .distantPast
             let right = rhs.startDate ?? .distantPast
             if left != right { return left < right }
             return lhs.id < rhs.id
         }
-        guard !ordered.isEmpty else { return [] }
+        guard !ordered.isEmpty else { return ([], nil) }
 
-        let api = self.api
-        var results: [String: CloudTurn] = [:]
-        try await withThrowingTaskGroup(of: (String, CloudTurn?).self) { group in
+        var eventsByRun: [String: [CloudEvent]] = [:]
+        var turnsByRun: [String: CloudTurn] = [:]
+        try await withThrowingTaskGroup(of: (String, [CloudEvent], CloudTurn?).self) { group in
             var nextIndex = 0
             let limit = 4
             while nextIndex < limit && nextIndex < ordered.count {
                 let run = ordered[nextIndex]
                 nextIndex += 1
                 group.addTask {
-                    let events = try await api.cloudEvents(token: token, runID: run.id)
-                    return (run.id, CloudTranscript.build(run: run, events: events))
+                    let events = try await api.cloudEvents(runID: run.id)
+                    return (run.id, events, CloudTranscript.build(run: run, events: events))
                 }
             }
-            while let (runID, turn) = try await group.next() {
-                if let turn { results[runID] = turn }
+            while let (runID, events, turn) = try await group.next() {
+                eventsByRun[runID] = events
+                if let turn { turnsByRun[runID] = turn }
                 if nextIndex < ordered.count {
                     let run = ordered[nextIndex]
                     nextIndex += 1
                     group.addTask {
-                        let events = try await api.cloudEvents(token: token, runID: run.id)
-                        return (run.id, CloudTranscript.build(run: run, events: events))
+                        let events = try await api.cloudEvents(runID: run.id)
+                        return (run.id, events, CloudTranscript.build(run: run, events: events))
                     }
                 }
             }
         }
-        return ordered.compactMap { results[$0.id] }
+        var turns: [CloudTurn] = []
+        for run in ordered {
+            if let turn = turnsByRun[run.id] { turns.append(turn) }
+        }
+        var seed: ActiveRunSeed?
+        if let lastRun = ordered.last, lastRun.isActive, let turn = turnsByRun[lastRun.id] {
+            var accumulator = CloudRunAccumulator(prompt: turn.userText)
+            accumulator.apply(eventsByRun[lastRun.id] ?? [])
+            seed = ActiveRunSeed(run: lastRun, accumulator: accumulator)
+        }
+        return (turns, seed)
     }
 
-    private func applyCloudTranscript(cloudID: String, detail: CloudChatSummary, turns: [CloudTurn]) {
+    private func applyCloudTranscript(cloudID: String, detail: CloudChatSummary, turns: [CloudTurn], activeSeed: ActiveRunSeed?) {
         guard let index = chats.firstIndex(where: { $0.cloudID == cloudID }) else { return }
+        if streamingChatID == chats[index].id { return }
         var messages: [ChatMessage] = []
         for turn in turns {
             if !turn.userText.isEmpty {
@@ -920,54 +1379,185 @@ final class AppModel: ObservableObject {
         if let updated = CloudDates.parse(detail.updatedAt) {
             chats[index].cloudUpdatedAt = updated
         }
-        if let model = detail.latestRun?.model?.trimmed.nilIfEmpty {
+        if chats[index].modelID.isEmpty, let model = detail.latestRun?.model?.trimmed.nilIfEmpty {
             chats[index].modelID = model
         }
         let signature = transcriptSignature(chats[index])
         cloudTranscriptLoaded[cloudID] = LoadedTranscript(signature: signature, at: Date())
-        CloudCacheStore.save(chats.filter { $0.isCloud })
+        CloudCacheStore.save(chats)
+        refreshStorageStats()
+
+        if let seed = activeSeed, let chat = chats.first(where: { $0.cloudID == cloudID }) {
+            if streamingChatID == nil {
+                attachStream(chatID: chat.id, runID: seed.run.id, accumulator: seed.accumulator, model: modelForChat(chat))
+            } else if let i = chats.firstIndex(where: { $0.id == chat.id }),
+                      let lastIndex = chats[i].messages.indices.last,
+                      chats[i].messages[lastIndex].status == .streaming {
+                chats[i].messages[lastIndex].status = .done
+                chats[i].messages[lastIndex].text = "Still running in Freebuff Cloud. Tap reload when it finishes."
+            }
+        }
+    }
+
+    // MARK: Usage (Settings)
+
+    func loadUsage(force: Bool) {
+        guard user != nil else { return }
+        if usageLoading { return }
+        if !force, let last = usageLastLoaded, Date().timeIntervalSince(last) < 30, usageStatus != nil || usageSummary != nil {
+            return
+        }
+        usageLoading = true
+        usageError = nil
+        let api = self.api
+        usageTask = Task { [weak self] in
+            guard let self else { return }
+            var firstError: String?
+            var sawAny = false
+            do {
+                self.usageStatus = try await api.freebuffSession()
+                sawAny = true
+            } catch {
+                if Task.isCancelled { return }
+                if let apiError = error as? APIError, apiError.status == 401 {
+                    firstError = "Sign in again to load usage."
+                } else {
+                    firstError = self.errorTextFor(error)
+                }
+            }
+            do {
+                self.usageSummary = try await api.usageSummary()
+                sawAny = true
+            } catch {
+                if Task.isCancelled { return }
+                if firstError == nil {
+                    if let apiError = error as? APIError, apiError.status == 401 {
+                        firstError = "Sign in again to load usage."
+                    } else {
+                        firstError = self.errorTextFor(error)
+                    }
+                }
+            }
+            self.usageError = sawAny ? nil : firstError
+            if sawAny { self.usageLastLoaded = Date() }
+            self.usageLoading = false
+            self.usageTask = nil
+        }
+    }
+
+    // MARK: Notifications (local reply alerts)
+
+    func refreshNotificationStatus() {
+        UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if settings.authorizationStatus == .denied {
+                    self.notificationsDenied = true
+                    self.replyAlertsEnabled = false
+                } else {
+                    self.notificationsDenied = false
+                }
+            }
+        }
+    }
+
+    func setReplyAlerts(_ enabled: Bool) {
+        if !enabled {
+            replyAlertsEnabled = false
+            return
+        }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.replyAlertsEnabled = granted
+                self.notificationsDenied = !granted
+            }
+        }
+    }
+
+    private func notifyReplyFinished(chatID: UUID) {
+        guard replyAlertsEnabled else { return }
+        guard UIApplication.shared.applicationState != .active else { return }
+        guard let chat = chats.first(where: { $0.id == chatID }) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = chat.mode == .buffy ? "Buffy replied" : (chat.title.isEmpty ? "Freebuff replied" : chat.title)
+        let preview = chat.messages.last(where: { $0.role == .assistant })?.text.trimmed ?? ""
+        content.body = preview.isEmpty ? "Your reply is ready." : String(preview.prefix(140))
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: "reply-\(UUID().uuidString)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+    }
+
+    // MARK: Storage (Settings)
+
+    func refreshStorageStats() {
+        storageBytes = CloudCacheStore.cacheBytes()
+        storageChatCount = CloudCacheStore.cachedChatCount()
+    }
+
+    func clearCachedChats() {
+        let current = currentChatID
+        let activeStream = streamingChatID
+        for index in chats.indices where chats[index].isCloud && chats[index].id != current && chats[index].id != activeStream {
+            chats[index].messages = []
+        }
+        cloudTranscriptLoaded = [:]
+        CloudCacheStore.clearChats()
+        CloudCacheStore.save(chats)
+        refreshStorageStats()
+    }
+
+    func clearModelCache() {
+        CloudCacheStore.clearModels()
+        refreshStorageStats()
     }
 
     // MARK: Helpers
 
-    private func errorText(_ error: Error) -> String {
+    private static func makeTitle(from text: String) -> String {
+        let flat = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        if flat.count <= 48 { return flat }
+        return String(flat.prefix(48)).trimmed + "…"
+    }
+
+    private func errorTextFor(_ error: Error) -> String {
         if let apiError = error as? APIError {
-            return apiError.errorDescription ?? apiError.message
+            if apiError.status > 0, let description = apiError.errorDescription {
+                return description
+            }
+            return apiError.message
+        }
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+                return "Couldn't reach Freebuff. Check your connection and try again."
+            case .timedOut:
+                return "Freebuff took too long to answer. Try again."
+            case .cancelled:
+                return "Stopped."
+            default:
+                return "Couldn't reach Freebuff. Check your connection and try again."
+            }
         }
         if let localized = error as? LocalizedError, let description = localized.errorDescription, !description.isEmpty {
             return description
         }
         return error.localizedDescription
     }
-
-    private func persist() {
-        ChatPersistence.save(chats.filter { !$0.isCloud })
-    }
 }
 
-/// Local chat storage in Application Support. Holds chats written on this
-/// device only; Cloud chats are cached separately by `CloudCacheStore`.
-enum ChatPersistence {
+/// Removes the v2 local-only chat file (old local Buffy and CLI chats are
+/// replaced by the real freebuff.com cloud chats).
+enum LocalChatStore {
     private static func fileURL() -> URL? {
-        let fileManager = FileManager.default
-        guard let base = try? fileManager.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else {
+        guard let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) else {
             return nil
         }
-        let directory = base.appendingPathComponent("FreebuffLiteNative", isDirectory: true)
-        if !fileManager.fileExists(atPath: directory.path) {
-            try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        }
-        return directory.appendingPathComponent("chats.json")
+        return base.appendingPathComponent("FreebuffLiteNative").appendingPathComponent("chats.json")
     }
 
-    static func load() -> [Chat] {
-        guard let url = fileURL(), let data = try? Data(contentsOf: url) else { return [] }
-        let decoded = (try? JSONDecoder().decode([Chat].self, from: data)) ?? []
-        return decoded.filter { !$0.isCloud }
-    }
-
-    static func save(_ chats: [Chat]) {
-        guard let url = fileURL(), let data = try? JSONEncoder().encode(chats.filter { !$0.isCloud }) else { return }
-        try? data.write(to: url, options: .atomic)
+    static func clear() {
+        guard let url = fileURL() else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 }
