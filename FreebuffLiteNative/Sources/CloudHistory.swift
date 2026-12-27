@@ -315,26 +315,26 @@ enum CloudTranscript {
                         reasoning += piece
                     }
                 case "error", "run_error", "failed":
-                    if let message = text(in: event.payload), !message.isEmpty {
+                    if let message = payloadText(in: event.payload), !message.isEmpty {
                         errors.append(message)
                     }
                 case "user_message", "user_prompt", "prompt":
-                    if let message = text(in: event.payload), !message.isEmpty {
+                    if let message = payloadText(in: event.payload), !message.isEmpty {
                         explicitPrompt = message
                     }
                 default:
                     break
                 }
             case "error", "run_error":
-                if let message = text(in: event.payload), !message.isEmpty {
+                if let message = payloadText(in: event.payload), !message.isEmpty {
                     errors.append(message)
                 }
             case "reasoning", "reasoning_chunk":
-                if let piece = text(in: event.payload), !piece.isEmpty {
+                if let piece = payloadText(in: event.payload), !piece.isEmpty {
                     reasoning += piece
                 }
             case "user_message", "prompt", "user_prompt":
-                if let message = text(in: event.payload), !message.isEmpty {
+                if let message = payloadText(in: event.payload), !message.isEmpty {
                     explicitPrompt = message
                 }
             default:
@@ -400,20 +400,20 @@ enum CloudTranscript {
             .map { $0.element }
     }
 
-    private static func text(in value: JSONValue?) -> String? {
+    private static func payloadText(in value: JSONValue?) -> String? {
         guard let value else { return nil }
         switch value {
         case .string(let text):
             return text
         case .object(let object):
             for key in ["text", "content", "prompt", "message", "chunk", "input", "error"] {
-                if let field = object[key], let text = text(in: field)?.trimmed, !text.isEmpty {
+                if let field = object[key], let text = payloadText(in: field)?.trimmed, !text.isEmpty {
                     return text
                 }
             }
             return nil
         case .array(let values):
-            let parts = values.compactMap { text(in: $0)?.trimmed }.filter { !$0.isEmpty }
+            let parts = values.compactMap { payloadText(in: $0)?.trimmed }.filter { !$0.isEmpty }
             return parts.isEmpty ? nil : parts.joined(separator: "\n")
         default:
             return nil
