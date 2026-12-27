@@ -415,22 +415,22 @@ struct CloudRunAccumulator {
                     streamText += piece
                 }
             case "error", "run_error", "failed":
-                if let message = Self.payloadText(payload)?.trimmed.nilIfEmpty {
+                if let message = Self.payloadText(in: payload)?.trimmed.nilIfEmpty {
                     errors.append(message)
                 }
             case "user_message", "user_prompt", "prompt":
-                if prompt.isEmpty, let message = Self.payloadText(payload)?.trimmed.nilIfEmpty {
+                if prompt.isEmpty, let message = Self.payloadText(in: payload)?.trimmed.nilIfEmpty {
                     prompt = message
                 }
             default:
                 break
             }
         case "error", "run_error":
-            if let message = Self.payloadText(payload)?.trimmed.nilIfEmpty {
+            if let message = Self.payloadText(in: payload)?.trimmed.nilIfEmpty {
                 errors.append(message)
             }
         case "user_message", "prompt", "user_prompt":
-            if prompt.isEmpty, let message = Self.payloadText(payload)?.trimmed.nilIfEmpty {
+            if prompt.isEmpty, let message = Self.payloadText(in: payload)?.trimmed.nilIfEmpty {
                 prompt = message
             }
         default:
