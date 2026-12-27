@@ -1,9 +1,10 @@
 import Foundation
 import CryptoKit
 
-/// Freebuff Cloud chat history, read from the public Cloud history API
-/// (`common/src/desktop-cloud/history.ts`). Cloud chats open read-only in
-/// this app; new chats use the free-mode completion flow below.
+/// Freebuff Cloud chat history and run events, read through the freebuff.com
+/// workspace history API (`/api/workspace/cloud/history/...`). Cloud chats
+/// are editable: sends go through `/api/workspace/cloud/sends` and stream from
+/// `/api/workspace/cloud/runs/{id}/stream`.
 
 // MARK: - JSON value (event payloads are open-ended)
 
@@ -44,6 +45,16 @@ enum JSONValue: Decodable, Equatable {
 
     var object: [String: JSONValue]? {
         if case .object(let value) = self { return value }
+        return nil
+    }
+
+    var array: [JSONValue]? {
+        if case .array(let value) = self { return value }
+        return nil
+    }
+
+    var bool: Bool? {
+        if case .bool(let value) = self { return value }
         return nil
     }
 }
@@ -138,6 +149,7 @@ struct CloudChatSummary: Decodable, Equatable {
     let buffy: Bool
     let sharedBy: CloudSharer?
     let hasDeviceExecution: Bool
+    let resourceLimited: Bool
     let archivedAt: String?
     let metadataRevision: Int64?
     let phase: String?
@@ -148,7 +160,7 @@ struct CloudChatSummary: Decodable, Equatable {
     let sideOf: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, projectId, title, buffy, sharedBy, deviceExecution, archivedAt
+        case id, projectId, title, buffy, sharedBy, deviceExecution, resourceLimited, archivedAt
         case metadataRevision, phase, updatedAt, lastActiveAt, latestRun, pinnedAt, sideOf
     }
 
@@ -161,6 +173,7 @@ struct CloudChatSummary: Decodable, Equatable {
         sharedBy = try? container.decode(CloudSharer.self, forKey: .sharedBy)
         let deviceIsNull = (try? container.decodeNil(forKey: .deviceExecution)) ?? true
         hasDeviceExecution = container.contains(.deviceExecution) && !deviceIsNull
+        resourceLimited = container.flexBool(.resourceLimited) ?? false
         archivedAt = container.flexString(.archivedAt)
         metadataRevision = container.flexInt64(.metadataRevision)
         phase = container.flexString(.phase)
@@ -251,6 +264,250 @@ enum TimeText {
     }
 }
 
+// MARK: - Run event reducer
+
+/// Reduces Cloud run events into one assistant turn.
+///
+/// Event shapes come from the web bundle's Cloud transcript reducer:
+/// - `{kind: "user", payload: {prompt}}` is the user prompt.
+/// - `{kind: "message", payload: {role, parts: [...]}}` are completed messages;
+///   part kinds `text`, `reasoning`, `tool` (and nested `agent.blocks`) build
+///   the reply. `notice` parts count as text.
+/// - `{kind: "chunk", payload: "<text>"}` (or `{type: "reasoning_chunk"}` /
+///   `{type: "subagent_chunk"}`) are live streamed pieces shown until the
+///   matching `message` event arrives.
+/// - `{kind: "event", payload: {type: "tool_call" | "text" | "reasoning" |
+///   "error" | ...}}` are live tool/status events.
+/// Unknown kinds are ignored.
+struct CloudRunAccumulator {
+    var prompt: String
+    var messageText: String = ""
+    var messageReasoning: String = ""
+    var messageTools: [String] = []
+    var streamText: String = ""
+    var streamReasoning: String = ""
+    var streamTools: [String] = []
+    var errors: [String] = []
+    var lastEventID: String = "0"
+
+    init(prompt: String = "") {
+        self.prompt = prompt
+    }
+
+    var displayText: String {
+        let base = messageText.trimmed
+        let live = streamText
+        if base.isEmpty { return live }
+        if live.trimmed.isEmpty { return base }
+        let separator = messageText.hasSuffix("\n") ? "" : "\n\n"
+        return messageText + separator + live
+    }
+
+    var displayReasoning: String {
+        let base = messageReasoning.trimmed
+        let live = streamReasoning.trimmed
+        if base.isEmpty { return live }
+        if live.isEmpty { return base }
+        return base + "\n\n" + live
+    }
+
+    var toolNames: [String] {
+        messageTools + streamTools
+    }
+
+    var firstError: String? {
+        errors.last?.trimmed.nilIfEmpty
+    }
+
+    mutating func apply(_ events: [CloudEvent]) {
+        for event in Self.ordered(events) {
+            if !event.id.isEmpty {
+                guard Self.idGreater(event.id, than: lastEventID) else { continue }
+                lastEventID = event.id
+            }
+            consume(event)
+        }
+    }
+
+    private mutating func consume(_ event: CloudEvent) {
+        guard let payload = event.payload else { return }
+        switch event.kind {
+        case "user":
+            if let object = payload.object {
+                if prompt.isEmpty, let value = object["prompt"]?.string?.trimmed, !value.isEmpty {
+                    prompt = value
+                }
+            } else if prompt.isEmpty, let value = payload.string?.trimmed, !value.isEmpty {
+                prompt = value
+            }
+        case "message":
+            guard let object = payload.object, let role = object["role"]?.string?.lowercased() else { return }
+            let parts = object["parts"]?.array ?? []
+            if role == "user" {
+                if prompt.isEmpty {
+                    var text: [String] = []
+                    if !parts.isEmpty {
+                        Self.collectMessageParts(parts, text: &text, reasoning: &[], tools: &[], depth: 0)
+                    } else if let content = object["content"]?.string, !content.isEmpty {
+                        text.append(content)
+                    }
+                    let joined = text.joined().trimmed
+                    if !joined.isEmpty { prompt = joined }
+                }
+                return
+            }
+            guard role == "assistant" else { return }
+            var textParts: [String] = []
+            var reasoningParts: [String] = []
+            var tools: [String] = []
+            if !parts.isEmpty {
+                Self.collectMessageParts(parts, text: &textParts, reasoning: &reasoningParts, tools: &tools, depth: 0)
+            } else if let content = object["content"]?.string, !content.isEmpty {
+                textParts.append(content)
+            }
+            let joinedText = textParts.joined()
+            if !joinedText.trimmed.isEmpty {
+                if !messageText.isEmpty, !messageText.hasSuffix("\n") { messageText += "\n\n" }
+                messageText += joinedText
+                streamText = ""
+            }
+            let joinedReasoning = reasoningParts.joined(separator: "\n\n").trimmed
+            if !joinedReasoning.isEmpty {
+                if !messageReasoning.isEmpty { messageReasoning += "\n\n" }
+                messageReasoning += joinedReasoning
+                streamReasoning = ""
+            }
+            if !tools.isEmpty {
+                messageTools.append(contentsOf: tools)
+                streamTools = []
+            }
+        case "chunk":
+            switch payload {
+            case .string(let piece):
+                streamText += piece
+            case .object(let object):
+                let type = (object["type"]?.string ?? "").lowercased()
+                let piece = object["chunk"]?.string ?? object["text"]?.string ?? ""
+                if type.contains("reasoning") || type.contains("thinking") {
+                    streamReasoning += piece
+                } else if type == "subagent_chunk" || type.contains("text") || type.isEmpty {
+                    streamText += piece
+                }
+            default:
+                break
+            }
+        case "event":
+            guard let object = payload.object else { return }
+            let type = (object["type"]?.string ?? "").lowercased()
+            switch type {
+            case "tool_call":
+                if let name = object["toolName"]?.string?.trimmed.nilIfEmpty {
+                    streamTools.append(name)
+                }
+            case "reasoning", "reasoning_delta":
+                if let piece = object["chunk"]?.string ?? object["text"]?.string {
+                    streamReasoning += piece
+                }
+            case "text", "text_chunk", "text_delta":
+                if let piece = object["text"]?.string ?? object["chunk"]?.string {
+                    streamText += piece
+                }
+            case "error", "run_error", "failed":
+                if let message = Self.payloadText(payload)?.trimmed.nilIfEmpty {
+                    errors.append(message)
+                }
+            case "user_message", "user_prompt", "prompt":
+                if prompt.isEmpty, let message = Self.payloadText(payload)?.trimmed.nilIfEmpty {
+                    prompt = message
+                }
+            default:
+                break
+            }
+        case "error", "run_error":
+            if let message = Self.payloadText(payload)?.trimmed.nilIfEmpty {
+                errors.append(message)
+            }
+        case "user_message", "prompt", "user_prompt":
+            if prompt.isEmpty, let message = Self.payloadText(payload)?.trimmed.nilIfEmpty {
+                prompt = message
+            }
+        default:
+            break
+        }
+    }
+
+    private static func collectMessageParts(
+        _ parts: [JSONValue],
+        text: inout [String],
+        reasoning: inout [String],
+        tools: inout [String],
+        depth: Int
+    ) {
+        guard depth <= 6 else { return }
+        for part in parts {
+            guard let object = part.object else { continue }
+            let kind = (object["kind"]?.string ?? "").lowercased()
+            switch kind {
+            case "text", "notice":
+                if let value = object["text"]?.string, !value.isEmpty { text.append(value) }
+            case "reasoning":
+                if let value = object["text"]?.string, !value.isEmpty { reasoning.append(value) }
+            case "tool":
+                if let name = object["toolName"]?.string?.trimmed.nilIfEmpty { tools.append(name) }
+            case "agent":
+                if let blocks = object["blocks"]?.array {
+                    collectMessageParts(blocks, text: &text, reasoning: &reasoning, tools: &tools, depth: depth + 1)
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    /// Event ids are decimal bigints; compare them as numbers without
+    /// converting to Int64 so ids beyond 2^63 still order correctly.
+    static func idGreater(_ lhs: String, than rhs: String) -> Bool {
+        let left = lhs.drop(while: { $0 == "0" })
+        let right = rhs.drop(while: { $0 == "0" })
+        if left.count != right.count { return left.count > right.count }
+        return left > right
+    }
+
+    private static func ordered(_ events: [CloudEvent]) -> [CloudEvent] {
+        guard events.count > 1 else { return events }
+        let numeric = events.allSatisfy { $0.id.isEmpty || $0.id.allSatisfy(\.isNumber) }
+        guard numeric else { return events }
+        return events.enumerated()
+            .sorted { lhs, rhs in
+                let left = lhs.element.id
+                let right = rhs.element.id
+                if left != right { return idGreater(right, than: left) }
+                return lhs.offset < rhs.offset
+            }
+            .map { $0.element }
+    }
+
+    private static func payloadText(in value: JSONValue?) -> String? {
+        guard let value else { return nil }
+        switch value {
+        case .string(let text):
+            return text
+        case .object(let object):
+            for key in ["text", "content", "prompt", "message", "chunk", "error"] {
+                if let field = object[key], let text = payloadText(in: field)?.trimmed, !text.isEmpty {
+                    return text
+                }
+            }
+            return nil
+        case .array(let values):
+            let parts = values.compactMap { payloadText(in: $0)?.trimmed }.filter { !$0.isEmpty }
+            return parts.isEmpty ? nil : parts.joined(separator: "\n")
+        default:
+            return nil
+        }
+    }
+}
+
 // MARK: - Transcript builder
 
 struct CloudTurn: Equatable {
@@ -260,90 +517,23 @@ struct CloudTurn: Equatable {
 }
 
 /// Turns one Cloud run and its events into transcript messages.
-///
-/// Event shapes come from the public source (`common/src/desktop-cloud/run-stream.ts`,
-/// `common/src/ads/agentic-ad-lab-trace.ts` and its tests):
-/// - `{kind: "chunk", payload: "<text>"}` is model text.
-/// - `{kind: "chunk", payload: {type: "reasoning_chunk", chunk: "..."}}` is reasoning.
-/// - `{kind: "event", payload: {type: "tool_call", toolName, input}}` is a tool call.
-/// - `{kind: "event", payload: {type: "tool_result", toolName, output}}` is its result.
-/// Unknown kinds are ignored.
 enum CloudTranscript {
+    static func uniqueTools(_ names: [String]) -> [String] {
+        var seen = Set<String>()
+        return names.filter { seen.insert($0).inserted }
+    }
+
     static func build(run: CloudRun, events: [CloudEvent]) -> CloudTurn? {
         guard !run.id.isEmpty else { return nil }
-        var text = ""
-        var reasoning = ""
-        var toolNames: [String] = []
-        var errors: [String] = []
-        var explicitPrompt: String?
+        var accumulator = CloudRunAccumulator(prompt: run.promptPreview ?? "")
+        accumulator.apply(events)
 
-        for event in ordered(events) {
-            switch event.kind {
-            case "chunk":
-                guard let payload = event.payload else { continue }
-                switch payload {
-                case .string(let piece):
-                    text += piece
-                case .object(let object):
-                    let type = (object["type"]?.string ?? "").lowercased()
-                    let piece = object["chunk"]?.string
-                        ?? object["text"]?.string
-                        ?? object["content"]?.string
-                        ?? ""
-                    if type.contains("reasoning") || type.contains("thinking") {
-                        reasoning += piece
-                    } else if type == "text" || type == "text_chunk" || type == "text_delta" {
-                        text += piece
-                    }
-                default:
-                    break
-                }
-            case "event":
-                guard let object = event.payload?.object else { continue }
-                let type = (object["type"]?.string ?? "").lowercased()
-                switch type {
-                case "tool_call":
-                    if let name = object["toolName"]?.string?.trimmed, !name.isEmpty {
-                        toolNames.append(name)
-                    }
-                case "tool_result":
-                    if let failure = object["error"]?.string?.trimmed, !failure.isEmpty {
-                        errors.append(failure)
-                    }
-                case "reasoning", "reasoning_delta":
-                    if let piece = object["chunk"]?.string ?? object["text"]?.string {
-                        reasoning += piece
-                    }
-                case "error", "run_error", "failed":
-                    if let message = payloadText(in: event.payload), !message.isEmpty {
-                        errors.append(message)
-                    }
-                case "user_message", "user_prompt", "prompt":
-                    if let message = payloadText(in: event.payload), !message.isEmpty {
-                        explicitPrompt = message
-                    }
-                default:
-                    break
-                }
-            case "error", "run_error":
-                if let message = payloadText(in: event.payload), !message.isEmpty {
-                    errors.append(message)
-                }
-            case "reasoning", "reasoning_chunk":
-                if let piece = payloadText(in: event.payload), !piece.isEmpty {
-                    reasoning += piece
-                }
-            case "user_message", "prompt", "user_prompt":
-                if let message = payloadText(in: event.payload), !message.isEmpty {
-                    explicitPrompt = message
-                }
-            default:
-                break
-            }
-        }
+        let promptText = accumulator.prompt.trimmed.isEmpty
+            ? (run.promptPreview ?? "").trimmed
+            : accumulator.prompt.trimmed
+        let body = accumulator.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let reasoning = accumulator.displayReasoning
 
-        let promptText = (explicitPrompt ?? run.promptPreview ?? "").trimmed
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var message = ChatMessage(role: .assistant, text: body, reasoning: reasoning)
         if let model = run.model?.trimmed, !model.isEmpty {
             message.modelName = model
@@ -352,22 +542,21 @@ enum CloudTranscript {
             message.duration = max(0, end.timeIntervalSince(start))
         }
         message.createdAt = run.endDate ?? run.startDate ?? Date()
-        if !toolNames.isEmpty {
-            var seen = Set<String>()
-            let unique = toolNames.filter { seen.insert($0).inserted }
-            let shown = unique.prefix(6).joined(separator: ", ")
-            let more = unique.count > 6 ? " +\(unique.count - 6) more" : ""
-            message.note = "Used \(unique.count) tool\(unique.count == 1 ? "" : "s"): \(shown)\(more)"
+        let tools = uniqueTools(accumulator.toolNames)
+        if !tools.isEmpty {
+            let shown = tools.prefix(6).joined(separator: ", ")
+            let more = tools.count > 6 ? " +\(tools.count - 6) more" : ""
+            message.note = "Used \(tools.count) tool\(tools.count == 1 ? "" : "s"): \(shown)\(more)"
         }
 
-        let runError = (run.error ?? errors.last ?? "").trimmed
+        let runError = (run.error ?? accumulator.firstError ?? "").trimmed
         if !runError.isEmpty && (body.isEmpty || run.status == "failed" || run.status == "error") {
             message.status = .failed
             message.errorText = runError
         } else if body.isEmpty {
             if run.isActive {
-                message.status = .done
-                message.text = "Still running in Freebuff Cloud. Open freebuff.com to see the live turn."
+                message.status = .streaming
+                message.text = ""
             } else if run.status == "failed" || run.status == "error" {
                 message.status = .failed
                 message.errorText = runError.isEmpty ? "This turn failed in Freebuff Cloud." : runError
@@ -381,43 +570,13 @@ enum CloudTranscript {
             }
         } else {
             message.status = .done
+            if !runError.isEmpty {
+                let prefix = message.note.map { $0 + " · " } ?? ""
+                message.note = prefix + "Finished with an error: \(runError)"
+            }
         }
 
         return CloudTurn(userText: promptText, userDate: run.startDate ?? run.endDate, assistant: message)
-    }
-
-    /// Event ids are decimal bigints and events come oldest first. Sort by id
-    /// when every id is numeric so the transcript is always in order.
-    private static func ordered(_ events: [CloudEvent]) -> [CloudEvent] {
-        guard events.count > 1, events.allSatisfy({ Int64($0.id) != nil }) else { return events }
-        return events.enumerated()
-            .sorted { lhs, rhs in
-                let left = Int64(lhs.element.id) ?? 0
-                let right = Int64(rhs.element.id) ?? 0
-                if left != right { return left < right }
-                return lhs.offset < rhs.offset
-            }
-            .map { $0.element }
-    }
-
-    private static func payloadText(in value: JSONValue?) -> String? {
-        guard let value else { return nil }
-        switch value {
-        case .string(let text):
-            return text
-        case .object(let object):
-            for key in ["text", "content", "prompt", "message", "chunk", "input", "error"] {
-                if let field = object[key], let text = payloadText(in: field)?.trimmed, !text.isEmpty {
-                    return text
-                }
-            }
-            return nil
-        case .array(let values):
-            let parts = values.compactMap { payloadText(in: $0)?.trimmed }.filter { !$0.isEmpty }
-            return parts.isEmpty ? nil : parts.joined(separator: "\n")
-        default:
-            return nil
-        }
     }
 }
 
@@ -439,10 +598,10 @@ enum CloudIdentity {
     }
 }
 
-/// Cached Cloud chats (with loaded transcripts) in Application Support, so
-/// the chat list and opened chats show right away after a relaunch.
+/// Cached Cloud chats (with loaded transcripts) plus the model catalog and
+/// account snapshot in Application Support, so the app opens with real content.
 enum CloudCacheStore {
-    private static func fileURL() -> URL? {
+    private static func directoryURL() -> URL? {
         let fileManager = FileManager.default
         guard let base = try? fileManager.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else {
             return nil
@@ -451,7 +610,11 @@ enum CloudCacheStore {
         if !fileManager.fileExists(atPath: directory.path) {
             try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         }
-        return directory.appendingPathComponent("cloud-chats.json")
+        return directory
+    }
+
+    private static func fileURL() -> URL? {
+        directoryURL()?.appendingPathComponent("cloud-chats.json")
     }
 
     static func load() -> [Chat] {
@@ -464,6 +627,59 @@ enum CloudCacheStore {
         guard let url = fileURL() else { return }
         let cloud = chats.filter { $0.isCloud }
         guard let data = try? JSONEncoder().encode(cloud) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    static func cachedChatCount() -> Int {
+        load().filter { !$0.messages.isEmpty }.count
+    }
+
+    /// Total bytes of the app's local cache files.
+    static func cacheBytes() -> Int64 {
+        guard let directory = directoryURL() else { return 0 }
+        let names = ["cloud-chats.json", "models.json"]
+        var total: Int64 = 0
+        for name in names {
+            let url = directory.appendingPathComponent(name)
+            if let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize {
+                total += Int64(size)
+            }
+        }
+        return total
+    }
+
+    static func clearChats() {
+        guard let url = fileURL() else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    static func clearModels() {
+        guard let url = directoryURL()?.appendingPathComponent("models.json") else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
+/// Model catalog cache (last server list).
+enum ModelCatalogCache {
+    private static func fileURL() -> URL? {
+        guard let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else {
+            return nil
+        }
+        let directory = base.appendingPathComponent("FreebuffLiteNative", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: directory.path) {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        return directory.appendingPathComponent("models.json")
+    }
+
+    static func load() -> [ModelOption] {
+        guard let url = fileURL(), let data = try? Data(contentsOf: url) else { return [] }
+        let decoded = (try? JSONDecoder().decode([ModelOption].self, from: data)) ?? []
+        return decoded.filter { $0.isOpen && !$0.key.isEmpty }
+    }
+
+    static func save(_ models: [ModelOption]) {
+        guard let url = fileURL(), let data = try? JSONEncoder().encode(models) else { return }
         try? data.write(to: url, options: .atomic)
     }
 }
