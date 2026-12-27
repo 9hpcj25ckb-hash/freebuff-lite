@@ -153,13 +153,17 @@ final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func loadOrCompileRuleList() {
         let identifier = AppConfig.adBlockRuleIdentifier
         let json = AdBlockList.json
+        guard let store = WKContentRuleListStore.default() else {
+            adBlockInFlight = false
+            return
+        }
 
-        WKContentRuleListStore.default().lookupContentRuleList(withIdentifier: identifier) { [weak self] list in
+        store.lookUpContentRuleList(forIdentifier: identifier) { [weak self] list, _ in
             if let list = list {
                 Task { @MainActor in self?.applyCompiledRuleList(list) }
                 return
             }
-            WKContentRuleListStore.default().compileContentRuleList(
+            store.compileContentRuleList(
                 forIdentifier: identifier,
                 encodedContentRuleList: json
             ) { [weak self] list, error in
