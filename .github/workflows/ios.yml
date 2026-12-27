@@ -33,7 +33,7 @@ jobs:
 
       - name: Build app (unsigned)
         run: |
-          set -o pipefail
+          set -eo pipefail
           xcodebuild \
             -project FreebuffLite.xcodeproj \
             -scheme FreebuffLite \
@@ -47,7 +47,29 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            build
+            build 2>&1 | tee build.log
+
+      - name: Save build error to ci-log branch
+        if: failure()
+        run: |
+          set -uo pipefail
+          if [ -f build.log ]; then
+            {
+              echo '## xcodebuild errors'
+              grep -nE 'error:|fatal error|BUILD FAILED|The following build commands failed|Testing failed' -A 6 build.log | tail -n 200 || true
+              echo
+              echo '## last 60 lines'
+              tail -n 60 build.log || true
+            } > ci-error.txt
+          else
+            echo 'no build.log' > ci-error.txt
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-log
+          git add -f ci-error.txt
+          git commit -m "CI error log" || true
+          git push -f origin ci-log
 
       - name: Package unsigned IPA
         run: |
@@ -61,6 +83,7 @@ jobs:
           ls -lh freebuff-lite-unsigned.ipa
 
       - name: Publish GitHub release asset
+        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
