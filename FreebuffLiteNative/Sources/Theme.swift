@@ -1,5 +1,30 @@
 import SwiftUI
 
+/// Appearance choice stored on this device.
+enum ThemeMode: String, CaseIterable, Identifiable {
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 /// Colors for the native client. Light values follow the official app
 /// screenshots; dark values are the same palette turned down for dark mode.
 enum Theme {
