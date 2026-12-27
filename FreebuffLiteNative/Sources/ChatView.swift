@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 /// The chat workspace: top bar with menu, title and model chip; scrolling
-/// messages; and the composer with send / stop.
+/// messages; and the composer with send / stop. Every chat (cloud chats,
+/// new chats and Buffy) sends through the freebuff.com cloud send/stream API.
 struct ChatScreen: View {
     @EnvironmentObject private var app: AppModel
     @Binding var drawerOpen: Bool
@@ -16,11 +17,16 @@ struct ChatScreen: View {
 
     private var chat: Chat? { app.currentChat }
 
-    private var isCloudChat: Bool { chat?.isCloud == true }
-
     private var isStreamingThisChat: Bool {
         guard let chat else { return false }
         return app.streamingChatID == chat.id
+    }
+
+    private var isLoadingChat: Bool {
+        guard let chat else { return false }
+        if chat.isCloud, app.isCloudChatLoading(chat), chat.messages.isEmpty { return true }
+        if chat.mode == .buffy, chat.cloudID == nil, app.buffyLoading, chat.messages.isEmpty { return true }
+        return false
     }
 
     var body: some View {
@@ -61,50 +67,49 @@ struct ChatScreen: View {
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                if isCloudChat {
-                    Text(cloudTopLabel)
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Theme.surfaceAlt.opacity(0.7)))
-                } else {
-                    Button {
-                        composerFocused = false
-                        showModelPicker = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(app.activeModel.name)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .bold))
-                        }
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Theme.surfaceAlt.opacity(0.7)))
+                Button {
+                    composerFocused = false
+                    showModelPicker = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(app.activeModel.name)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Model: \(app.activeModel.name). Change model")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Theme.surfaceAlt.opacity(0.7)))
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Model: \(app.activeModel.name). Change model")
             }
 
             Spacer(minLength: 4)
 
-            if isCloudChat {
-                Button {
-                    app.reloadCloudTranscript()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(width: 40, height: 40)
+            HStack(spacing: 2) {
+                if let chat, chat.isCloud, !isStreamingThisChat {
+                    Button {
+                        app.reloadCloudTranscript()
+                    } label: {
+                        Group {
+                            if app.isCloudChatLoading(chat) {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(Theme.textPrimary)
+                            }
+                        }
+                        .frame(width: 36, height: 40)
                         .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(app.isCloudChatLoading(chat))
+                    .accessibilityLabel("Reload chat")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Reload Cloud chat")
-            } else {
                 Button {
                     composerFocused = false
                     app.newChat(mode: chat?.mode ?? app.selectedMode)
@@ -112,7 +117,7 @@ struct ChatScreen: View {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 18, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 38, height: 40)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -125,17 +130,16 @@ struct ChatScreen: View {
     }
 
     private var topTitle: String {
-        if let chat, !chat.title.isEmpty { return chat.title }
-        if isCloudChat { return "Cloud chat" }
+        if let chat {
+            if chat.mode == .buffy { return "Buffy" }
+            if !chat.title.isEmpty { return chat.title }
+            if chat.isCloud { return "Cloud chat" }
+        }
         switch chat?.mode ?? app.selectedMode {
         case .buffy: return "Buffy"
         case .code: return "Code"
         case .chat: return "Chat"
         }
-    }
-
-    private var cloudTopLabel: String {
-        "Freebuff Cloud · Read-only"
     }
 
     private func openDrawer() {
@@ -167,6 +171,9 @@ struct ChatScreen: View {
         }
         if chat.isCloud {
             value = value &+ (app.isCloudChatLoading(chat) ? 3 : 0) &+ (app.cloudChatError(for: chat)?.count ?? 0)
+        }
+        if chat.mode == .buffy {
+            value = value &+ (app.buffyLoading ? 5 : 0) &+ (app.buffyError?.count ?? 0)
         }
         return value
     }
@@ -262,48 +269,27 @@ struct ChatScreen: View {
 
     @ViewBuilder
     private func chatContent(_ chat: Chat) -> some View {
-        if chat.isCloud {
-            cloudChatContent(chat)
-        } else if !chat.messages.isEmpty {
-            ForEach(chat.messages) { message in
-                messageView(message, isLast: message.id == chat.messages.last?.id)
-            }
-        } else {
-            emptyChat
-        }
-    }
-
-    /// A saved Freebuff Cloud chat opens read-only: full transcript from the
-    /// Cloud history API, no composer.
-    @ViewBuilder
-    private func cloudChatContent(_ chat: Chat) -> some View {
-        if chat.messages.isEmpty {
-            if app.isCloudChatLoading(chat) {
-                VStack(spacing: 10) {
-                    ProgressView()
-                    Text("Loading Cloud chat…")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 60)
-            } else if let error = app.cloudChatError(for: chat) {
-                cloudErrorBox(error)
+        if chat.mode == .buffy, chat.cloudID == nil, chat.messages.isEmpty {
+            if app.buffyLoading {
+                loadingState("Loading Buffy…")
+            } else if let error = app.buffyError {
+                errorBox("Could not load Buffy — \(error)", retry: { app.retryBuffy() })
             } else {
-                VStack(spacing: 8) {
-                    Image(systemName: "bubble.left.and.bubble.right")
-                        .font(.system(size: 26, weight: .medium))
-                        .foregroundStyle(Theme.textSecondary)
-                    Text("No messages in this Cloud chat yet.")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 60)
+                emptyChat
             }
+        } else if chat.isCloud, chat.messages.isEmpty {
+            if app.isCloudChatLoading(chat) {
+                loadingState("Loading chat…")
+            } else if let error = app.cloudChatError(for: chat) {
+                errorBox("Could not load this chat — \(error)", retry: { app.reloadCloudTranscript() })
+            } else {
+                emptyChat
+            }
+        } else if chat.messages.isEmpty {
+            emptyChat
         } else {
             if let error = app.cloudChatError(for: chat) {
-                cloudErrorBox(error)
+                errorBox("Could not load this chat — \(error)", retry: { app.reloadCloudTranscript() })
             }
             ForEach(chat.messages) { message in
                 messageView(message, isLast: message.id == chat.messages.last?.id)
@@ -311,17 +297,26 @@ struct ChatScreen: View {
         }
     }
 
-    private func cloudErrorBox(_ text: String) -> some View {
+    private func loadingState(_ text: String) -> some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            Text(text)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 60)
+    }
+
+    private func errorBox(_ text: String, retry: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Could not load this Cloud chat — \(text)")
+            Text(text)
                 .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(Theme.danger)
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-            Button {
-                app.reloadCloudTranscript()
-            } label: {
+            Button(action: retry) {
                 Text("Try again")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.danger)
@@ -345,48 +340,15 @@ struct ChatScreen: View {
         case .user:
             UserMessageView(message: message)
         case .assistant:
-            AssistantMessageView(message: message, isLast: isLast, isCloud: isCloudChat, onRetry: { app.retry() })
+            AssistantMessageView(message: message, isLast: isLast, onRetry: { app.retry() })
         }
     }
 
-    // MARK: Bottom bar
+    // MARK: Bottom bar and composer
 
-    /// Cloud chats are read-only here; local chats get the composer.
-    @ViewBuilder
     private var bottomBar: some View {
-        if let chat, chat.isCloud {
-            HStack(spacing: 10) {
-                Image(systemName: "lock")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                Text("Saved Freebuff Cloud chat. Read-only on this device.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
-                Spacer(minLength: 6)
-                Button {
-                    composerFocused = false
-                    app.newChat(mode: chat.mode)
-                } label: {
-                    Text("New chat")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(Theme.accentSoft))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Theme.bg)
-            .overlay(alignment: .top) { Divider().overlay(Theme.border.opacity(0.7)) }
-        } else {
-            composer
-        }
+        composer
     }
-
-    // MARK: Composer
 
     private var composerPlaceholder: String {
         switch chat?.mode ?? app.selectedMode {
@@ -397,7 +359,7 @@ struct ChatScreen: View {
     }
 
     private var canSend: Bool {
-        !draft.trimmed.isEmpty && app.streamingChatID == nil && !isCloudChat
+        !draft.trimmed.isEmpty && app.streamingChatID == nil && !isLoadingChat
     }
 
     private var composer: some View {
@@ -465,7 +427,7 @@ struct ChatScreen: View {
 
     private func sendDraft() {
         let text = draft
-        guard !text.trimmed.isEmpty, app.streamingChatID == nil else { return }
+        guard !text.trimmed.isEmpty, app.streamingChatID == nil, !isLoadingChat else { return }
         draft = ""
         autoScroll = true
         composerFocused = false
@@ -496,6 +458,7 @@ struct EmptyChatView: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 11, weight: .semibold))
                     Text(app.activeModel.name)
+                        .lineLimit(1)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .bold))
                 }
@@ -550,7 +513,6 @@ struct UserMessageView: View {
 struct AssistantMessageView: View {
     let message: ChatMessage
     let isLast: Bool
-    var isCloud: Bool = false
     let onRetry: () -> Void
 
     @State private var showReasoning = false
@@ -627,7 +589,7 @@ struct AssistantMessageView: View {
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
-                    if isLast && !isCloud {
+                    if isLast {
                         Button(action: onRetry) {
                             Text("Try again")
                                 .font(.system(size: 13, weight: .semibold))
@@ -673,21 +635,10 @@ struct AssistantMessageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var cloudStatusText: String {
-        if let model = ModelOption.displayName(for: message.modelName) {
-            return "Cloud · \(model)"
-        }
-        return "Cloud"
-    }
-
     @ViewBuilder
     private var statusLabel: some View {
-        if isCloud {
-            Text(cloudStatusText)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
-        } else if isStreaming {
-            Text(message.text.isEmpty ? "Thinking…" : "Writing…")
+        if isStreaming {
+            Text(message.text.isEmpty && message.reasoning.isEmpty ? "Thinking…" : "Writing…")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
         } else if message.status == .failed {
@@ -698,8 +649,16 @@ struct AssistantMessageView: View {
             Text("Stopped")
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
-        } else {
+        } else if let duration = message.duration, duration >= 1 {
             Text("Worked for \(durationLabel)")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Theme.textSecondary)
+        } else if let model = message.modelName?.trimmed.nilIfEmpty {
+            Text(ModelOption.displayName(for: model) ?? model)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Theme.textSecondary)
+        } else {
+            Text("Replied")
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
         }
@@ -725,64 +684,79 @@ struct ModelPickerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Choose a model")
-                .font(.system(size: 20, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.textPrimary)
-                .padding(.horizontal, 20)
-                .padding(.top, 22)
-                .padding(.bottom, 4)
-            Text("Free mode only. These models come from Freebuff's public free-mode list.")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 12)
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Choose a model")
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("Open models from your freebuff.com account.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    app.loadModels(force: true)
+                } label: {
+                    Group {
+                        if app.modelsLoading {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Theme.surfaceAlt))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(app.modelsLoading)
+                .accessibilityLabel("Refresh models")
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+            .padding(.bottom, 12)
 
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(ModelOption.all) { model in
-                        Button {
-                            app.selectModel(model.id)
-                            dismiss()
-                        } label: {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(model.name)
-                                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                                        .foregroundStyle(Theme.textPrimary)
-                                    Text(model.tagline)
-                                        .font(.system(size: 12.5))
+            if app.modelsLoading && app.models.isEmpty {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("Loading models…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 40)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        if let error = app.modelsError {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Could not refresh models — \(error)")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(Theme.danger)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if app.models == ModelOption.fallback {
+                                    Text("Showing built-in models until the list loads.")
+                                        .font(.system(size: 12))
                                         .foregroundStyle(Theme.textSecondary)
-                                    Text(model.id)
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(Theme.textSecondary.opacity(0.75))
-                                }
-                                Spacer(minLength: 0)
-                                if app.activeModel.id == model.id {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 20))
-                                        .foregroundStyle(Theme.accent)
                                 }
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 11)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(Theme.surface)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(app.activeModel.id == model.id ? Theme.accent.opacity(0.55) : Theme.border, lineWidth: 1)
-                            )
-                            .contentShape(Rectangle())
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.dangerBg))
                         }
-                        .buttonStyle(.plain)
+                        ForEach(app.models) { model in
+                            modelRow(model)
+                        }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 18)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 18)
             }
 
-            Text("Freebuff Lite uses Freebuff's free-mode session and completion API. Freebuff can refuse a model when your account has no free session for it. A new model starts a new free session on your next message.")
+            Text("The list comes from freebuff.com. Locked and coming-soon models are hidden. If a model is busy or limited, Freebuff says so when you send.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.horizontal, 20)
@@ -790,5 +764,63 @@ struct ModelPickerView: View {
                 .padding(.bottom, 14)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .task {
+            app.loadModels(force: false)
+        }
+    }
+
+    private func modelRow(_ model: ModelOption) -> some View {
+        let selected = app.activeModel.id == model.id
+        return Button {
+            app.selectModel(model.id)
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(model.name)
+                            .font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.textPrimary)
+                        if model.premium {
+                            Text("HOURS")
+                                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                                .kerning(0.6)
+                                .foregroundStyle(Theme.textSecondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Theme.surfaceAlt))
+                        }
+                    }
+                    if !model.tagline.isEmpty {
+                        Text(model.tagline)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(2)
+                    }
+                    Text(model.wire)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Theme.textSecondary.opacity(0.75))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Theme.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(selected ? Theme.accent.opacity(0.55) : Theme.border, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
