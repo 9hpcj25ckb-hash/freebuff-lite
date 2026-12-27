@@ -116,7 +116,19 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            build
+            build 2>&1 | tee native-build.log
+
+      - name: Save native build log on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-log
+          if [ ! -f native-build.log ]; then echo "no build log" > native-build.log; fi
+          git add -f native-build.log
+          git commit -m "native build log" || true
+          git push --force origin ci-log
 
       - name: Package native unsigned IPA
         run: |
@@ -134,12 +146,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="native-v2"
+          TAG="native-v3"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --target "${GITHUB_SHA}" \
-              --title "Freebuff Lite Native v2" \
-              --notes "Unsigned native SwiftUI IPA for TrollStore Lite. No WebView, no Apple developer account needed. Fixes: real agent runs and free-session admission for replies, saved Freebuff Cloud chats in the sidebar (read-only), Buffy/Code/Chat sections with the CLI free flow." \
+              --title "Freebuff Lite Native v3" \
+              --notes "Unsigned native SwiftUI IPA for TrollStore Lite. No WebView, no Apple developer account needed. v3: editable cloud chats (follow-ups send through the freebuff.com workspace cloud API with live streaming and Stop), the real Buffy thread with history and greeting, models from the live freebuff.com catalog with locked models hidden, and Settings with General, Appearance, Notifications, Storage, Buffy and Usage. Sign in at freebuff.com inside the app with your GitHub, Apple or Google account." \
               --latest=false
           fi
           gh release upload "$TAG" freebuff-lite-native-unsigned.ipa --clobber

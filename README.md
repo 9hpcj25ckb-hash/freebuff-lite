@@ -6,101 +6,123 @@ two targets in one repository:
 | Target | What it is | Release asset |
 | --- | --- | --- |
 | `FreebuffLite` | Web wrapper: shows freebuff.com/cloud in a WKWebView | `latest` → `freebuff-lite-unsigned.ipa` |
-| `FreebuffLiteNative` | Native SwiftUI client (no WebView): talks to Freebuff's API directly | `native-v2` → `freebuff-lite-native-unsigned.ipa` |
+| `FreebuffLiteNative` | Native SwiftUI client: talks to freebuff.com's workspace cloud API directly | `native-v3` → `freebuff-lite-native-unsigned.ipa` |
 
 Both are unsigned arm64 IPAs with a minimum of iOS 17.0, made for TrollStore
 Lite. No Apple developer account is needed.
 
 ## Native app (FreebuffLiteNative)
 
-Bundle id: `com.nirab.freebuffnative`. Built with SwiftUI only, no WebView.
+Bundle id: `com.nirab.freebuffnative`. SwiftUI UI; the workspace API is called
+with URLSession. A WKWebView is used only for the sign-in page.
 
 What it does:
 
-- Signs in with the same browser login as the Freebuff CLI: the app asks
-  `POST https://freebuff.com/api/auth/cli/code` for a login code, opens the
-  returned `loginUrl` in Safari (inside the app, `SFSafariViewController`), and
-  polls `GET https://freebuff.com/api/auth/cli/status` until the browser
-  login is approved. The bearer token is kept in the device Keychain.
-- Sidebar with Buffy, Code, and Chat sections. It shows the saved Freebuff
-  Cloud chats from your account (real titles, projects, times; pinned first;
-  archived and side chats are left out) together with chats stored on this
-  device. Cloud chats are classified like the official app: no project →
-  Chat, project mode `chat` → Chat, other projects and device-execution chats
-  → Code.
-- A saved Cloud chat opens read-only with its full message history: the chat,
-  its runs, and each run's events are read from the Cloud history API and
-  turned into user and assistant messages (text, reasoning, tool names used).
-  The Cloud chat list and opened transcripts are cached on the device
-  (`Application Support/FreebuffLiteNative/cloud-chats.json`).
-- New chats in Buffy, Code, and Chat and their replies use the same free flow
-  as the Freebuff CLI: a real agent run is created first
-  (`POST /api/v1/agent-runs` with the base3 root for the model), a free
-  session is admitted, then the reply streams token by token from
-  `/api/v1/chat/completions` with the run id and session instance id. There
-  are no fake or mock replies.
-- Chat view with bubbles, model label, Markdown rendering (headings, bold,
-  italic, inline code, fenced code blocks with copy, lists, quotes, links),
-  a stop button, reasoning panel, and a look close to the official app.
+- **Sign in at freebuff.com.** The primary sign-in opens
+  `https://freebuff.com/login` in an in-app WKWebView (Safari-like user agent,
+  popups kept in the same web view). After sign-in, the freebuff.com session
+  cookies (`__Secure-next-auth.session-token` etc.) are copied into the shared
+  HTTP cookie store and saved in the Keychain (`CookieStore`), so URLSession
+  sends the same session as the web app. Workspace auth is confirmed with
+  `GET /api/workspace/auth`. An optional browser-code sign-in (the Freebuff CLI
+  flow: `POST /api/auth/cli/code`, `GET /api/auth/cli/status`) is kept as a
+  fallback; that token is sent as `Authorization: Bearer` only when no web
+  session cookie is stored.
+- **Cloud chats are fully editable.** Saved Freebuff Cloud chats are listed in
+  the Code and Chat sections (pinned first, archived and side chats left out;
+  project mode `chat` → Chat, other projects and device-execution chats →
+  Code). Opening a chat loads its runs and events from
+  `/api/workspace/cloud/history/...` and shows the transcript (text, reasoning,
+  tool names). Follow-ups send through the same path as the web app:
+  `POST /api/workspace/cloud/sends` (base64 envelope, `x-freebuff-cloud-questions: 1`,
+  `x-freebuff-body-encoding: base64`), then the reply streams from
+  `GET /api/workspace/cloud/runs/{runId}/stream?after=<id>`
+  (`Accept: text/event-stream`) with fallback polling
+  `GET /api/workspace/cloud/runs/{runId}?after=<id>`. Stop calls
+  `POST /api/workspace/cloud/runs/{runId}/cancel`. Active runs are re-attached
+  when a chat is opened.
+- **Real Buffy.** `GET /api/workspace/cloud/buffy?tz=<tz>` gives the real Buffy
+  thread id (`chatId`, onboarding). The thread loads through the same history,
+  send, stream and cancel endpoints (workspace id = Buffy chat id). If
+  onboarding is at the `greeting` stage and the thread has no runs yet,
+  `POST /api/workspace/cloud/buffy/greet?tz=<tz>` seeds the greeting run, the
+  same as the web app. The separate local "Hey, I'm Buffy" chat from v2 is
+  removed; the mascot panel is only the empty state before the greeting
+  arrives.
+- **Live model picker.** `GET /api/workspace/models` is fetched with the
+  session. Only rows with `access == "open"` and an `opensAt` that has already
+  passed are offered (locked and coming-soon models are hidden); they are
+  sorted by `sortOrder`. `handle` is the wire model and `key` is the picker /
+  admission key (`catalog` is true for `m-` + 10 hex keys). The list is cached
+  in `Application Support/FreebuffLiteNative/models.json`; built-in models are
+  shown only if the list cannot be fetched and nothing is cached.
+- **Settings.** A gear in the sidebar header opens Settings:
+  - **General** — account from `/api/workspace/auth`, default model picker,
+    refresh account / model list, app version, sign out.
+  - **Appearance** — System / Light / Dark theme for the whole app.
+  - **Notifications** — local "Reply alerts" (a notification when a reply
+    finishes in the background). Desktop-only notification settings are not
+    shown.
+  - **Storage** — cached chat count, cache size, clear cached chats, clear
+    model cache.
+  - **Buffy** — thread status, thread id, onboarding stage, refresh, open chat.
+  - **Usage** — `GET /api/web/freebuff-session` (daily Freebucks meter in
+    hours, 1 hour = 5 Freebucks; balance; session status / model / end time;
+    plan and tier windows) and `GET /api/web/usage-summary` (streaks, active
+    days, recent messages / tokens, lifetime days / tokens).
+- Chat view with bubbles, Markdown (headings, bold, italic, inline and fenced
+  code with copy, lists, quotes, links), reasoning panel, tool note, copy
+  button, Stop, and error display with Try again. One reply streams at a time.
+- Cloud chat list and opened transcripts are cached on the device
+  (`Application Support/FreebuffLiteNative/cloud-chats.json`); old v2 local
+  chats (`chats.json`) are deleted on launch.
 
-Endpoints used (all from the public source at
-[CodebuffAI/freebuff](https://github.com/CodebuffAI/freebuff), MIT):
+### Endpoints used by the native app
 
-| Purpose | Endpoint | Headers and notes |
-| --- | --- | --- |
-| Start browser login | `POST https://freebuff.com/api/auth/cli/code` | JSON body `{fingerprintId}` |
-| Poll login | `GET https://freebuff.com/api/auth/cli/status` | query `fingerprintId`, `fingerprintHash`, `expiresAt` |
-| Check saved token | `GET https://www.codebuff.com/api/v1/me?fields=id,email,name` | `Authorization: Bearer <token>` |
-| Read free session | `GET https://www.codebuff.com/api/v1/freebuff/session` | `Authorization`, `x-freebuff-client-version: 0.2.39`, `x-freebuff-multi-session: 1`, `x-freebuff-purchase-continuity: 1`, `x-freebuff-instance-id: cli:<uuid>`, `x-freebuff-heartbeat: 1`, `x-freebuff-include-unused-rate-limits: 1` |
-| Admit free session | `POST https://www.codebuff.com/api/v1/freebuff/session/admission` | above plus `x-freebuff-desktop-attempt-id: <uuid>`, `x-freebuff-model: <model id>`, `x-freebuff-wallet-spend-limit: session` |
-| End free session | `DELETE https://www.codebuff.com/api/v1/freebuff/session/attempt` | `Authorization`, `x-freebuff-client-version`, multi-session and purchase-continuity flags, `x-freebuff-instance-id`, `x-freebuff-desktop-attempt-id` |
-| Start a run | `POST https://www.codebuff.com/api/v1/agent-runs` | body `{action: "START", agentId, ancestorRunIds: []}` → `runId` |
-| Finish a run | `POST https://www.codebuff.com/api/v1/agent-runs` | body `{action: "FINISH", runId, status, totalSteps, directCredits: 0, totalCredits: 0, steps: []}` |
-| Stream reply | `POST https://www.codebuff.com/api/v1/chat/completions` | SSE; `Authorization`, `Accept: text/event-stream`, `x-freebuff-sse-gzip-recovery: 1`, `x-freebuff-client-version: 0.2.39` |
-| Cloud projects | `GET https://www.codebuff.com/api/v1/cloud/history/projects?limit=50` | `Authorization`, `x-freebuff-device-chats: 1`; follows `nextCursor` |
-| Cloud chat list | `GET https://www.codebuff.com/api/v1/cloud/history/chats?limit=50` | same headers; follows `nextCursor` |
-| One Cloud chat | `GET https://www.codebuff.com/api/v1/cloud/history/chats/{id}` | same headers |
-| Cloud runs | `GET https://www.codebuff.com/api/v1/cloud/history/chats/{id}/runs?limit=50` | same headers; follows `nextCursor` |
-| Cloud run events | `GET https://www.codebuff.com/api/v1/cloud/history/runs/{runId}/events?limit=500` | same headers; follows `nextCursor` |
+All requests go to `https://freebuff.com` and carry the freebuff.com session
+cookies (`credentials` equivalent: shared `HTTPCookieStorage`) and
+`x-fb-timezone`. History requests add `x-freebuff-device-chats: 1` when the
+bearer fallback is used.
 
-Request body for completions follows the CLI and SDK (`sdk/src/impl/llm.ts`,
-`cli/src/hooks/use-send-message.ts`): `model` (free model id), `messages`
-(system prompt starting with the public Freebuff root opening "You are Buffy,
-the coding agent behind Freebuff."), `provider: {data_collection: "deny"}`,
-`codebuff_metadata: {run_id, client_id, cost_mode: "free",
-freebuff_instance_id: "cli:<uuid>", freebuff_multi_session: "1", surface:
-"cli"}`, `stream: true`, `stream_options: {include_usage: true}`.
-
-The free models and the agent run each one uses in fallback mode
-(`FREEBUFF_CLI_BASE3_AGENT_ID_BY_MODEL`, `CLI_HARNESS = 'base3'`):
-
-| Model id | Model | Agent id |
-| --- | --- | --- |
-| `deepseek/deepseek-v4-flash` | DeepSeek V4 Flash (default) | `base3-free-deepseek-flash` |
-| `mimo/mimo-v2.5` | MiMo 2.5 | `base3-free-mimo` |
-| `z-ai/glm-5.3-flash` | GLM 5.3 Flash | `base3-free-glm-5-3-flash` |
-| `openai/gpt-6-luna` | GPT-6 Luna | `base3-free-luna-6` |
+| Purpose | Endpoint |
+| --- | --- |
+| Workspace auth / account | `GET /api/workspace/auth` |
+| Model catalog | `GET /api/workspace/models` |
+| Cloud projects | `GET /api/workspace/cloud/history/projects?limit=50` |
+| Cloud chats | `GET /api/workspace/cloud/history/chats?limit=50` |
+| One cloud chat | `GET /api/workspace/cloud/history/chats/{id}` |
+| Cloud runs | `GET /api/workspace/cloud/history/chats/{id}/runs?limit=50` |
+| Cloud run events | `GET /api/workspace/cloud/history/runs/{runId}/events?limit=500` |
+| Chat attachment (instance / session / project) | `GET /api/workspace/cloud/history/chats/{id}/attachment` |
+| Send message | `POST /api/workspace/cloud/sends` |
+| Stream run | `GET /api/workspace/cloud/runs/{runId}/stream?after=<id>` |
+| Poll run (fallback) | `GET /api/workspace/cloud/runs/{runId}?after=<id>` |
+| Cancel run | `POST /api/workspace/cloud/runs/{runId}/cancel` |
+| Buffy thread | `GET /api/workspace/cloud/buffy?tz=<tz>` |
+| Buffy greeting run | `POST /api/workspace/cloud/buffy/greet?tz=<tz>` |
+| Free session / Freebucks / plan | `GET /api/web/freebuff-session` |
+| Usage summary | `GET /api/web/usage-summary` |
+| Browser-code login (fallback) | `POST /api/auth/cli/code`, `GET /api/auth/cli/status` |
+| Check fallback token | `GET https://www.codebuff.com/api/v1/me?fields=id,email,name` |
 
 ### Coverage and limits
 
-- Covered: sign in; list saved Freebuff Cloud chats in the Buffy / Code / Chat
-  sections; open a saved Cloud chat with its full transcript; refresh the
-  Cloud list; start a new chat in Buffy, Code, or Chat; send a message; stream
-  a real reply with Markdown; stop a reply.
-- Saved Cloud chats are **read-only** in this app. The live Cloud send/stream
-  endpoints that the official clients use are server-only code and are not in
-  the public source, and the server refuses `/api/v1/cloud/*` calls that are
-  not from a signed-in Cloud client. So this is the second option: Cloud
-  history is loaded read-only, and new messages use the real free CLI flow
-  (agent run + free session + completions) in chats stored on this device.
-- The Buffy row opens a free chat with Buffy. The official Buffy cloud thread
-  itself is not reachable from the public API, for the same reason.
-- No tools (web search, file edits, command runs), no attachments, no voice.
-  The system prompt tells the model that it has no tools. A Cloud transcript
-  shows which tools the official client used as a short note.
-- Only free-mode models are offered. If Freebuff refuses a model or a free
-  session, the app shows the server's status, code, and message in the chat.
-  You can pick another model and try again.
+- Covered: in-app freebuff.com sign-in; list cloud chats; open chats with full
+  history; send follow-ups and stream replies; Stop; re-attach to an active
+  run; real Buffy thread with history and greeting; live model list with only
+  open models; Settings (General, Appearance, Notifications, Storage, Buffy,
+  Usage); sign out; local reply alerts.
+- Workspace endpoints are cookie-authed on freebuff.com. Whether they also
+  accept the CLI browser-code bearer token is unverified; the app checks that
+  after browser-code sign-in and asks you to use the freebuff.com sign-in if
+  the workspace refuses it.
+- No attachments or voice input. Desktop-only web preferences (wallpaper,
+  web notification toggles, wallet top-up, account linking, devices) are not
+  in this app; those controls are hidden rather than shown as dead buttons.
+- The web app can run tools in the cloud (the transcript shows tool names as a
+  short note); local/device execution and project file editing are not built
+  into this client.
+- Unofficial client. Not affiliated with Freebuff.
 
 ### Install (TrollStore Lite, no Mac, no signing)
 
@@ -121,7 +143,8 @@ runs two jobs:
   `latest` (a tag push like `v1.0.0` publishes to that tag instead).
 - `native` runs `xcodegen generate`, builds `FreebuffLiteNative` with
   `CODE_SIGNING_ALLOWED=NO`, packs `freebuff-lite-native-unsigned.ipa`, and
-  publishes it to release `native-v2`.
+  publishes it to release `native-v3` (`--latest=false`, so `latest` stays the
+  web wrapper).
 
 To build on a Mac: run `xcodegen generate`, then open
 `FreebuffLite.xcodeproj` and use the `FreebuffLiteNative` scheme.
