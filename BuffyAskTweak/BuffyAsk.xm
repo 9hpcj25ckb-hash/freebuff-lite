@@ -60,24 +60,24 @@ static os_log_t BuffyAskLog(void) {
     @try {
         object = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
     } @catch (NSException *exception) {
-        BASLog(@"prompt JSON exception: %{public}@", exception.reason ?: @"unknown");
+        BASLog("prompt JSON exception: %{public}@", exception.reason ?: @"unknown");
         return nil;
     }
     if (![object isKindOfClass:[NSDictionary class]]) {
-        BASLog(@"prompt JSON is not an object");
+        BASLog("prompt JSON is not an object");
         return nil;
     }
     NSDictionary *json = (NSDictionary *)object;
 
     NSString *promptID = [json[@"id"] isKindOfClass:[NSString class]] ? json[@"id"] : nil;
     if (promptID.length == 0) {
-        BASLog(@"prompt JSON has no id");
+        BASLog("prompt JSON has no id");
         return nil;
     }
 
     NSArray *rawOptions = [json[@"options"] isKindOfClass:[NSArray class]] ? json[@"options"] : nil;
     if (!rawOptions) {
-        BASLog(@"prompt JSON has no options array");
+        BASLog("prompt JSON has no options array");
         return nil;
     }
     NSMutableArray<NSString *> *options = [NSMutableArray array];
@@ -89,7 +89,7 @@ static os_log_t BuffyAskLog(void) {
         if (options.count >= kMaxOptions) break;
     }
     if (options.count == 0) {
-        BASLog(@"prompt JSON has no usable options");
+        BASLog("prompt JSON has no usable options");
         return nil;
     }
 
@@ -187,7 +187,7 @@ static os_log_t BuffyAskLog(void) {
 
     UIWindow *window = [self createAlertWindow];
     if (!window) {
-        BASLog(@"no window available for alert");
+        BASLog("no window available for alert");
         [self finishCurrentAlert];
         return;
     }
@@ -209,7 +209,7 @@ static os_log_t BuffyAskLog(void) {
         [alert addAction:action];
     }];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *alertAction) {
-        BASLog(@"prompt %{public}@ cancelled", prompt.promptID);
+        BASLog("prompt %{public}@ cancelled", prompt.promptID);
         __strong typeof(weakSelf) strongSelf = weakSelf;
         [strongSelf finishCurrentAlert];
     }]];
@@ -222,15 +222,15 @@ static os_log_t BuffyAskLog(void) {
         if (!strongSelf || strongSelf->_alertController != alert) return;
         UIViewController *presenter = strongSelf->_rootViewController;
         if (!presenter || presenter.presentedViewController != nil) {
-            BASLog(@"alert presenter is not ready");
+            BASLog("alert presenter is not ready");
             [strongSelf finishCurrentAlert];
             return;
         }
         @try {
             [presenter presentViewController:alert animated:YES completion:nil];
-            BASLog(@"alert shown for prompt %{public}@", prompt.promptID);
+            BASLog("alert shown for prompt %{public}@", prompt.promptID);
         } @catch (NSException *exception) {
-            BASLog(@"alert presentation failed: %{public}@", exception.reason ?: @"unknown");
+            BASLog("alert presentation failed: %{public}@", exception.reason ?: @"unknown");
             [strongSelf finishCurrentAlert];
         }
     });
@@ -274,7 +274,7 @@ static os_log_t BuffyAskLog(void) {
         [window makeKeyAndVisible];
         return window;
     } @catch (NSException *exception) {
-        BASLog(@"alert window creation failed: %{public}@", exception.reason ?: @"unknown");
+        BASLog("alert window creation failed: %{public}@", exception.reason ?: @"unknown");
         window.hidden = YES;
         _alertWindow = nil;
         _rootViewController = nil;
@@ -283,7 +283,7 @@ static os_log_t BuffyAskLog(void) {
 }
 
 - (void)sendChoiceForPrompt:(BuffyAskPrompt *)prompt index:(NSInteger)index label:(NSString *)label {
-    BASLog(@"option picked for %{public}@: %ld", prompt.promptID, (long)index);
+    BASLog("option picked for %{public}@: %ld", prompt.promptID, (long)index);
     NSString *text = [NSString stringWithFormat:@"choice: %ld: %@", (long)index, label ?: @""];
     [[BuffyAskListener shared] postReply:text];
     [self finishCurrentAlert];
@@ -360,7 +360,7 @@ static os_log_t BuffyAskLog(void) {
         NSArray<NSString *> *saved = [_defaults stringArrayForKey:kShownPromptIDsKey];
         _shownPromptIDs = saved ? [saved mutableCopy] : [NSMutableArray array];
     } @catch (NSException *exception) {
-        BASLog(@"defaults load failed: %{public}@", exception.reason ?: @"unknown");
+        BASLog("defaults load failed: %{public}@", exception.reason ?: @"unknown");
         _defaults = nil;
         _shownPromptIDs = [NSMutableArray array];
     }
@@ -382,10 +382,10 @@ static os_log_t BuffyAskLog(void) {
     _postSession = [NSURLSession sessionWithConfiguration:postConfig];
 
     if (_lastMessageID.length > 0) {
-        BASLog(@"starting, resuming after %{public}@", _lastMessageID);
+        BASLog("starting, resuming after %{public}@", _lastMessageID);
         [self openStream];
     } else {
-        BASLog(@"starting, no saved message id, first-run lookup");
+        BASLog("starting, no saved message id, first-run lookup");
         [self fetchFirstRun];
     }
 }
@@ -417,13 +417,13 @@ static os_log_t BuffyAskLog(void) {
             if (!strongSelf) return;
 
             if (error) {
-                BASLog(@"first-run lookup failed: %{public}@", error.localizedDescription);
+                BASLog("first-run lookup failed: %{public}@", error.localizedDescription);
                 [strongSelf scheduleRetry];
                 return;
             }
             NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
             if (status < 200 || status >= 300) {
-                BASLog(@"first-run lookup HTTP %ld", (long)status);
+                BASLog("first-run lookup HTTP %ld", (long)status);
                 [strongSelf scheduleRetry];
                 return;
             }
@@ -446,7 +446,7 @@ static os_log_t BuffyAskLog(void) {
             if (newestID.length > 0 && ![newestID isEqualToString:strongSelf->_lastMessageID]) {
                 [strongSelf rememberMessageID:newestID];
             }
-            BASLog(@"first-run lookup done, newest id %{public}@", strongSelf->_lastMessageID ?: @"none");
+            BASLog("first-run lookup done, newest id %{public}@", strongSelf->_lastMessageID ?: @"none");
             strongSelf->_baselineDone = YES;
             strongSelf->_retryDelay = 2;
             [strongSelf openStream];
@@ -477,7 +477,7 @@ static os_log_t BuffyAskLog(void) {
     NSString *urlString = [NSString stringWithFormat:@"%@/%@/json?since=%@", kNTFYServerURL, kAskTopic, since];
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
-        BASLog(@"bad stream URL");
+        BASLog("bad stream URL");
         [self scheduleRetry];
         return;
     }
@@ -488,7 +488,7 @@ static os_log_t BuffyAskLog(void) {
 
     NSURLSessionDataTask *task = [_streamSession dataTaskWithRequest:request];
     _streamTask = task;
-    BASLog(@"listening on %{public}@ since %{public}@", kAskTopic, since);
+    BASLog("listening on %{public}@ since %{public}@", kAskTopic, since);
     [task resume];
 }
 
@@ -505,7 +505,7 @@ static os_log_t BuffyAskLog(void) {
 
     NSTimeInterval delay = (NSTimeInterval)MIN(_retryDelay, (NSUInteger)60);
     _retryDelay = MIN(_retryDelay * 2, (NSUInteger)60);
-    BASLog(@"retrying in %.0f seconds", delay);
+    BASLog("retrying in %.0f seconds", delay);
 
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -529,7 +529,7 @@ static os_log_t BuffyAskLog(void) {
     }
     NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
     if (status != 200) {
-        BASLog(@"stream HTTP %ld", (long)status);
+        BASLog("stream HTTP %ld", (long)status);
         completionHandler(NSURLSessionResponseCancel);
         return;
     }
@@ -563,9 +563,9 @@ static os_log_t BuffyAskLog(void) {
     if (session != _streamSession) return;
     if (task != _streamTask) return;
     if (error) {
-        BASLog(@"stream ended: %{public}@", error.localizedDescription);
+        BASLog("stream ended: %{public}@", error.localizedDescription);
     } else {
-        BASLog(@"stream closed by server");
+        BASLog("stream closed by server");
     }
     _streamTask = nil;
     [self scheduleRetry];
@@ -602,7 +602,7 @@ static os_log_t BuffyAskLog(void) {
     NSDictionary *event = (NSDictionary *)object;
     NSString *eventType = [event[@"event"] isKindOfClass:[NSString class]] ? event[@"event"] : @"";
     if ([eventType isEqualToString:@"open"]) {
-        BASLog(@"stream open");
+        BASLog("stream open");
         return;
     }
     if (![eventType isEqualToString:@"message"]) {
@@ -624,22 +624,22 @@ static os_log_t BuffyAskLog(void) {
 
     NSString *message = [event[@"message"] isKindOfClass:[NSString class]] ? event[@"message"] : nil;
     if (message.length == 0) {
-        BASLog(@"ignoring empty message %{public}@", ntfyID);
+        BASLog("ignoring empty message %{public}@", ntfyID);
         return;
     }
 
     BuffyAskPrompt *prompt = [BuffyAskPrompt promptWithJSONData:[message dataUsingEncoding:NSUTF8StringEncoding]];
     if (!prompt) {
-        BASLog(@"ignoring message %{public}@: prompt JSON is invalid", ntfyID);
+        BASLog("ignoring message %{public}@: prompt JSON is invalid", ntfyID);
         return;
     }
     if ([_shownPromptIDs containsObject:prompt.promptID]) {
-        BASLog(@"skipping prompt %{public}@: already shown", prompt.promptID);
+        BASLog("skipping prompt %{public}@: already shown", prompt.promptID);
         return;
     }
 
     [self rememberPromptID:prompt.promptID];
-    BASLog(@"new prompt %{public}@ with %lu option(s)", prompt.promptID, (unsigned long)prompt.options.count);
+    BASLog("new prompt %{public}@ with %lu option(s)", prompt.promptID, (unsigned long)prompt.options.count);
     [[BuffyAskAlertPresenter shared] presentPrompt:prompt];
 }
 
@@ -673,7 +673,7 @@ static os_log_t BuffyAskLog(void) {
     NSString *urlString = [NSString stringWithFormat:@"%@/%@", kNTFYServerURL, kReplyTopic];
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
-        BASLog(@"bad reply URL");
+        BASLog("bad reply URL");
         return;
     }
 
@@ -694,15 +694,15 @@ static os_log_t BuffyAskLog(void) {
 
     NSURLSessionDataTask *task = [session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         if (error) {
-            BASLog(@"reply POST failed: %{public}@", error.localizedDescription);
+            BASLog("reply POST failed: %{public}@", error.localizedDescription);
             return;
         }
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
         if (status < 200 || status >= 300) {
-            BASLog(@"reply POST HTTP %ld", (long)status);
+            BASLog("reply POST HTTP %ld", (long)status);
             return;
         }
-        BASLog(@"reply POST ok: %{public}@", text);
+        BASLog("reply POST ok: %{public}@", text);
     }];
     [task resume];
 }
@@ -720,9 +720,9 @@ static os_log_t BuffyAskLog(void) {
                 alertLabel.numberOfLines = 0;
                 alertLabel.lineBreakMode = NSLineBreakByWordWrapping;
             } @catch (NSException *exception) {
-                BASLog(@"label appearance setup failed: %{public}@", exception.reason ?: @"unknown");
+                BASLog("label appearance setup failed: %{public}@", exception.reason ?: @"unknown");
             }
-            BASLog(@"loaded");
+            BASLog("loaded");
             [[BuffyAskListener shared] start];
         });
     }
