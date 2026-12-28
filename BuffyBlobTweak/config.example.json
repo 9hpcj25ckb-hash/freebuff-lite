@@ -1,0 +1,22 @@
+{
+  "ntfyServer": "https://ntfy.sh",
+  "sendTopic": "buffy_btw_nirabkc77",
+  "replyTopic": "buffy_blob_reply_nirabkc77",
+  "sendTitle": "buffy blob chat",
+  "hotZone": {
+    "width": 132,
+    "height": 30,
+    "top": 0,
+    "centerXOffset": 0
+  },
+  "windowLevelExtra": 100,
+  "chatInputStyle": "inline",
+  "brightnessLevel": 0.25,
+  "apps": [
+    {"name": "Safari", "bundleID": "com.apple.mobilesafari"},
+    {"name": "Notes", "bundleID": "com.apple.mobilenotes"},
+    {"name": "Settings", "bundleID": "com.apple.Preferences"},
+    {"name": "Files", "bundleID": "com.apple.DocumentsApp"},
+    {"name": "Photos", "bundleID": "com.apple.mobileslideshow"}
+  ]
+}
