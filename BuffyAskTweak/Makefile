@@ -12,7 +12,18 @@ BuffyAsk_CFLAGS = -fobjc-arc
 BuffyAsk_FRAMEWORKS = UIKit Foundation AudioToolbox
 BuffyAsk_LIBRARIES = substrate
 
+# Settings bundle (Settings > BuffyAsk): compose screen, GitHub settings, prompt topic.
+BUNDLE_NAME = BuffyAskPrefs
+
+BuffyAskPrefs_FILES = prefs/BuffyAskPrefs.m prefs/BuffyAskNet.m
+BuffyAskPrefs_CFLAGS = -fobjc-arc
+BuffyAskPrefs_FRAMEWORKS = UIKit Foundation PhotosUI
+BuffyAskPrefs_PRIVATE_FRAMEWORKS = Preferences
+BuffyAskPrefs_INSTALL_PATH = /Library/PreferenceBundles
+BuffyAskPrefs_RESOURCE_DIRS = prefs/Resources
+
 include $(THEOS_MAKE_PATH)/tweak.mk
+include $(THEOS_MAKE_PATH)/bundle.mk
 
 after-install::
 	install.exec "killall -9 SpringBoard"
