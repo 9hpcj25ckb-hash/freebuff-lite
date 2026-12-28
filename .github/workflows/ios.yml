@@ -161,8 +161,8 @@ jobs:
 
   buffy-ask-tweak:
     if: ${{ !startsWith(github.ref_name, 'buffy-ask-tweak-v1') }}
-    runs-on: macos-15-intel
-    timeout-minutes: 30
+    runs-on: macos-26
+    timeout-minutes: 40
     env:
       THEOS: ${{ github.workspace }}/theos
       HOMEBREW_NO_AUTO_UPDATE: "1"
