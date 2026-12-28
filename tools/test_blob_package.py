@@ -175,10 +175,16 @@ def test_config(config_path, dylib):
             check(ok, "apps[%d] is a string or has bundleID/name" % index, entry)
 
     if dylib is not None:
-        for key in ("ntfyServer", "sendTopic", "replyTopic", "sendTitle", "hotZone",
-                    "windowLevelExtra", "chatInputStyle", "brightnessLevel", "apps"):
-            present = str(cfg.get(key, "")).encode("utf-8") in dylib
-            check(present, "example value for " + key + " is in the dylib defaults")
+        for key in ("ntfyServer", "sendTopic", "replyTopic", "sendTitle"):
+            value = cfg.get(key)
+            if isinstance(value, str):
+                check(value.encode("utf-8") in dylib,
+                      "example value for " + key + " is in the dylib defaults", value)
+        for key in ("hotZone", "width", "height", "top", "centerXOffset", "windowLevelExtra",
+                    "chatInputStyle", "brightnessLevel", "apps"):
+            check(key.encode("utf-8") in dylib, "dylib has the " + key + " config key")
+        for style in ("inline", "alert"):
+            check(style.encode("utf-8") in dylib, "dylib supports chatInputStyle " + style)
     else:
         print("skip example-vs-dylib checks: dylib was not available")
 
