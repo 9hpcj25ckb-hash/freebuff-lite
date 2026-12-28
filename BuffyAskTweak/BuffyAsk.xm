@@ -716,7 +716,7 @@ static os_log_t BuffyAskLog(void) {
         dispatch_async(dispatch_get_main_queue(), ^{
             @try {
                 // Let the action button titles wrap over several lines.
-                UILabel *alertLabel = [UILabel appearanceWhenContainedInInstancesOf:@[UIAlertController.class]];
+                UILabel *alertLabel = [UILabel appearanceWhenContainedInInstancesOfClasses:@[UIAlertController.class]];
                 alertLabel.numberOfLines = 0;
                 alertLabel.lineBreakMode = NSLineBreakByWordWrapping;
             } @catch (NSException *exception) {
