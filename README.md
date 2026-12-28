@@ -7,9 +7,34 @@ two targets in one repository:
 | --- | --- | --- |
 | `FreebuffLite` | Web wrapper: shows freebuff.com/cloud in a WKWebView | `latest` → `freebuff-lite-unsigned.ipa` |
 | `FreebuffLiteNative` | Native SwiftUI client: talks to freebuff.com's workspace cloud API directly | `native-v3` → `freebuff-lite-native-unsigned.ipa` |
+| `BuffyAsk` tweak | Rootless SpringBoard tweak: shows a native alert for Buffy ntfy prompts (Dopamine / ElleKit) | `buffy-ask-tweak-v1` → `com.nirab.buffyasktweak_0.0.1_iphoneos-arm64.deb` |
 
-Both are unsigned arm64 IPAs with a minimum of iOS 17.0, made for TrollStore
-Lite. No Apple developer account is needed.
+The two apps are unsigned arm64 IPAs with a minimum of iOS 17.0, made for
+TrollStore Lite. No Apple developer account is needed.
+
+## Buffy Ask tweak (BuffyAsk)
+
+A small rootless Theos tweak injected into `com.apple.springboard` (bundle id
+`com.nirab.buffyasktweak`). It is for rootless jailbreaks (Dopamine, ElleKit,
+`/var/jb`). Topics and the ntfy server are constants at the top of
+`BuffyAskTweak/BuffyAsk.xm`.
+
+- On load it does one `poll=1&since=12h` lookup on the ask topic
+  (`buffy_ask_nirabkc77`). It shows only the newest prompt in that window,
+  then keeps one ntfy JSON stream open with `since=<last ntfy message id>`.
+- Each new message is parsed as JSON
+  `{ "id", "title", "body", "options", "sound" }`. Up to 4 options are shown
+  as a native `UIAlertController` alert (title, body, Cancel) in a high-level
+  window (`UIWindowLevelAlert + 100`), so it sits above the open app.
+- Tapping an option POSTs `choice: <1-based index>: <label>` with the ntfy
+  title `buffy popup answer` to `buffy_btw_nirabkc77`, then closes the alert.
+  Cancel posts nothing. A sound and vibrate play when `sound` is true (the
+  default; set `"sound": false` to turn it off).
+- The last ntfy message id and the last 50 shown prompt ids are stored in the
+  `com.nirab.buffyasktweak` defaults suite, so old or repeated prompts are not
+  shown twice. Logs go to `os_log` subsystem `com.nirab.buffyasktweak`.
+- Install on the iPad: `dpkg -i com.nirab.buffyasktweak_0.0.1_iphoneos-arm64.deb`
+  (as root via SSH), then `killall -9 SpringBoard`.
 
 ## Native app (FreebuffLiteNative)
 
@@ -146,8 +171,15 @@ runs two jobs:
   publishes it to release `native-v3` (`--latest=false`, so `latest` stays the
   web wrapper).
 
+The `buffy-ask-tweak` job installs Theos and the iOS 16.5 SDK, builds the
+rootless `BuffyAsk` tweak (`make package FINALPACKAGE=1
+THEOS_PACKAGE_SCHEME=rootless`), and publishes the `.deb` to release
+`buffy-ask-tweak-v1` (`--latest=false`).
+
 To build on a Mac: run `xcodegen generate`, then open
-`FreebuffLite.xcodeproj` and use the `FreebuffLiteNative` scheme.
+`FreebuffLite.xcodeproj` and use the `FreebuffLiteNative` scheme. For the
+tweak: `cd BuffyAskTweak && make package FINALPACKAGE=1
+THEOS_PACKAGE_SCHEME=rootless` with Theos installed.
 
 ## Web wrapper (FreebuffLite)
 
@@ -160,7 +192,7 @@ analytics and no outside server.
 - Login works with email or GitHub OAuth. Google sign-in does not work in any
   WKWebView (Google blocks it with `disallowed_useragent`). Use email or GitHub.
 - freebuff.com, github.com and google.com links stay in the app.
-  Other web links open in Safari. `mailto:`, `tel:` and other schemes go to
+  Other web links go to Safari. `mailto:`, `tel:` and other schemes go to
   the system handler.
 - `target=_blank` links and popups load in the same web view
 - Swipe back navigation
