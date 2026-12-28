@@ -502,7 +502,7 @@
 #pragma mark Brightness
 
 - (void)updateBrightnessControls {
-    CGFloat level = _config ? _config.brightnessLevel : 0.25;
+    CGFloat level = _config ? _config.brightnessLevel : 25.0;
     CGFloat brightness = UIScreen.mainScreen.brightness;
     BOOL dimmed = fabs(brightness - level) < 0.02;
     NSInteger percent = (NSInteger)lround(level * 100.0);
@@ -610,14 +610,3 @@
 }
 
 @end
-
-#pragma mark - Tweak entry point
-
-%ctor {
-    @autoreleasepool {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            BBLog("loaded");
-            [[BuffyBlobController shared] start];
-        });
-    }
-}
