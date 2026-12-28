@@ -8,6 +8,7 @@ two targets in one repository:
 | `FreebuffLite` | Web wrapper: shows freebuff.com/cloud in a WKWebView | `latest` → `freebuff-lite-unsigned.ipa` |
 | `FreebuffLiteNative` | Native SwiftUI client: talks to freebuff.com's workspace cloud API directly | `native-v3` → `freebuff-lite-native-unsigned.ipa` |
 | `BuffyAsk` tweak | Rootless SpringBoard tweak: shows a native alert for Buffy ntfy prompts (Dopamine / ElleKit) | `buffy-ask-tweak-v1` → `com.nirab.buffyasktweak_0.0.1_iphoneos-arm64.deb` |
+| `BuffyBlob` tweak | Rootless SpringBoard tweak: long-press the status bar for a blob with Buffy chat, app shortcuts and quick actions | `buffy-blob-v1` → `com.nirab.buffyblobtweak_0.1.0_iphoneos-arm64.deb` |
 
 The two apps are unsigned arm64 IPAs with a minimum of iOS 17.0, made for
 TrollStore Lite. No Apple developer account is needed.
@@ -35,6 +36,79 @@ A small rootless Theos tweak injected into `com.apple.springboard` (bundle id
   shown twice. Logs go to `os_log` subsystem `com.nirab.buffyasktweak`.
 - Install on the iPad: `dpkg -i com.nirab.buffyasktweak_0.0.1_iphoneos-arm64.deb`
   (as root via SSH), then `killall -9 SpringBoard`.
+
+## Buffy Blob tweak (BuffyBlob)
+
+A separate rootless Theos tweak injected into `com.apple.springboard` (bundle
+id `com.nirab.buffyblobtweak`). It does not hook or change BuffyAsk. Long-press
+for 0.5 s in the top-center hot zone (the middle of the status bar) to open a
+dark rounded blob that springs out from the top center. The blob sits in its
+own window at `UIWindowLevelAlert + windowLevelExtra` (above all apps, the
+status bar and other status bar tweaks). While closed the window covers only
+the hot zone, so taps, swipes and notification banners elsewhere work as
+before. Tap outside or swipe up to close. No images, no blur, no shadows; only
+transform and alpha animations.
+
+Quick actions (all reversible):
+- `Dim 25%` sets screen brightness to `brightnessLevel` and remembers the old
+  value; the button then reads `Restore` and puts the old value back.
+- `Do Not Disturb` toggles DND through the private DoNotDisturb services
+  (`DNDModeSelectionService` / `DNDModeAssertionService`, client
+  `com.apple.donotdisturb.control-center.module`), like the Control Center
+  button. The button shows `DND on` while DND is active.
+- `Mute` sets the media volume (`Audio/Video`) to 0 and remembers the old
+  value with `AVSystemController`; the button then reads `Unmute` and puts it
+  back.
+
+Buffy chat:
+- Type in the message field (or set `"chatInputStyle": "alert"` to use a
+  system alert with a text field instead) and tap Send or the keyboard Send
+  key.
+- Send POSTs the text as a plain message to the send topic with the ntfy
+  title `sendTitle` (`buffy blob chat`). The status line shows `Sent ✓` for
+  2 s, then `Waiting for Buffy...`.
+- The blob holds one ntfy JSON stream open on the reply topic (in the
+  background, non-blocking) for up to 180 s. A new reply replaces the reply
+  text in the blob. Each time the blob opens it does one quick `poll=1`
+  lookup so replies that arrived while it was closed show up too. The last
+  reply id and text are kept in the `com.nirab.buffyblobtweak` defaults suite.
+
+Config: `/var/mobile/Library/Preferences/com.nirab.buffyblobtweak.json`.
+The tweak writes a default copy on first load. Edit it over SSH with
+`nano /var/mobile/Library/Preferences/com.nirab.buffyblobtweak.json`.
+`BuffyBlobTweak/config.example.json` is the same default.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `ntfyServer` | `https://ntfy.sh` | ntfy server base URL |
+| `sendTopic` | `buffy_btw_nirabkc77` | topic for messages typed in the blob |
+| `replyTopic` | `buffy_blob_reply_nirabkc77` | topic the blob listens on for a reply |
+| `sendTitle` | `buffy blob chat` | ntfy `Title` header for sent messages (ASCII only) |
+| `hotZone.width` | `132` | hot zone width in points |
+| `hotZone.height` | `30` | hot zone height in points |
+| `hotZone.top` | `0` | hot zone distance from the top edge in points |
+| `hotZone.centerXOffset` | `0` | shifts the hot zone from screen center (negative = left, positive = right) |
+| `windowLevelExtra` | `100` | added to `UIWindowLevelAlert` (2000) for the blob window |
+| `chatInputStyle` | `inline` | `inline` text field inside the blob, or `alert` for a system alert with a text field |
+| `brightnessLevel` | `0.25` | brightness used by the Dim button (0.05 to 1.0) |
+| `apps` | Safari, Notes, Settings, Files, Photos | 1 to 5 shortcuts; each entry is a bundle id string, a display name string, or `{"bundleID": "...", "name": "..."}` |
+
+Notes:
+- `apps`, topics, `sendTitle`, `chatInputStyle` and `brightnessLevel` are
+  re-read every time the blob opens. `hotZone` and `windowLevelExtra` are
+  applied when the tweak loads, so respring after changing them.
+- Keep the hot zone small so MacStatusBar&Dock keeps its status bar items and
+  dock. The defaults cover only a 132 x 30 pt patch in the horizontal center.
+  If the long press does not open the blob (another status bar tweak sits
+  above it), raise `windowLevelExtra` (for example to 5000) and respring.
+- Display-name entries are matched against installed app names through
+  `LSApplicationWorkspace`. Bundle ids open directly through
+  `LSApplicationWorkspace openApplicationWithBundleID:` with a SpringBoard
+  `launchApplicationWithIdentifier:` fallback.
+- Install: `dpkg -i com.nirab.buffyblobtweak_0.1.0_iphoneos-arm64.deb`, then
+  `killall -9 SpringBoard`. Logs: `log show --last 2m --predicate
+  'subsystem == "com.nirab.buffyblobtweak"'`.
+- Test a reply from a computer: `curl -X POST https://ntfy.sh/buffy_blob_reply_nirabkc77 -H 'Title: buffy blob reply' -d 'Hello from Buffy'`.
 
 ## Native app (FreebuffLiteNative)
 
@@ -176,10 +250,17 @@ rootless `BuffyAsk` tweak (`make package FINALPACKAGE=1
 THEOS_PACKAGE_SCHEME=rootless`), and publishes the `.deb` to release
 `buffy-ask-tweak-v1` (`--latest=false`).
 
+The `buffy-blob-tweak` job does the same for `BuffyBlobTweak`, runs
+`tools/test_blob_package.py` on the built `.deb` (control fields, file list,
+SpringBoard-only filter, arm64 dylib, default settings, example config), and
+publishes the `.deb` to release `buffy-blob-v1` (`--latest=false`). The app
+jobs skip pushes of `buffy-*` tags so a tweak release holds only its `.deb`.
+
 To build on a Mac: run `xcodegen generate`, then open
 `FreebuffLite.xcodeproj` and use the `FreebuffLiteNative` scheme. For the
-tweak: `cd BuffyAskTweak && make package FINALPACKAGE=1
-THEOS_PACKAGE_SCHEME=rootless` with Theos installed.
+tweaks: `cd BuffyAskTweak && make package FINALPACKAGE=1
+THEOS_PACKAGE_SCHEME=rootless` (or `cd BuffyBlobTweak` for BuffyBlob) with
+Theos installed.
 
 ## Web wrapper (FreebuffLite)
 
@@ -192,7 +273,7 @@ analytics and no outside server.
 - Login works with email or GitHub OAuth. Google sign-in does not work in any
   WKWebView (Google blocks it with `disallowed_useragent`). Use email or GitHub.
 - freebuff.com, github.com and google.com links stay in the app.
-  Other web links go to Safari. `mailto:`, `tel:` and other schemes go to
+  Other web links open in Safari. `mailto:`, `tel:` and other schemes go to
   the system handler.
 - `target=_blank` links and popups load in the same web view
 - Swipe back navigation
