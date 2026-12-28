@@ -281,23 +281,12 @@ jobs:
           cd BuffyBlobTweak
           make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless 2>&1 | tee -a "$RUNNER_TEMP/buffy-blob-build.log"
 
-      - name: Save tweak build log on failure
-        if: failure()
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B ci-log-buffy-blob
-          if [ ! -f "$RUNNER_TEMP/buffy-blob-build.log" ]; then echo "no build log" > "$RUNNER_TEMP/buffy-blob-build.log"; fi
-          cp "$RUNNER_TEMP/buffy-blob-build.log" buffy-blob-build.log
-          git add -f buffy-blob-build.log
-          git commit -m "buffy-blob tweak build log" || true
-          git push --force origin ci-log-buffy-blob
-
       - name: Package and test BuffyBlob deb
         run: |
           set -euo pipefail
-          DEB="$(ls BuffyBlobTweak/packages/com.nirab.buffyblobtweak_*_iphoneos-arm64.deb | head -n 1)"
+          echo "==> Packaging output" | tee -a "$RUNNER_TEMP/buffy-blob-build.log"
+          DEB="$(find . -name 'com.nirab.buffyblobtweak_*_iphoneos-arm64.deb' -not -path './.git/*' -print -quit)"
+          echo "DEB=$DEB" | tee -a "$RUNNER_TEMP/buffy-blob-build.log"
           test -f "$DEB"
           dpkg-deb -c "$DEB" | head -n 20
           python3 tools/test_blob_package.py "$DEB" --config BuffyBlobTweak/config.example.json 2>&1 | tee -a "$RUNNER_TEMP/buffy-blob-build.log"
@@ -319,3 +308,16 @@ jobs:
           fi
           gh release upload "$TAG" "$DEB_PATH" --clobber
           echo "Published $(basename "$DEB_PATH") to release ${TAG}"
+
+      - name: Save tweak log on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-log-buffy-blob
+          if [ ! -f "$RUNNER_TEMP/buffy-blob-build.log" ]; then echo "no build log" > "$RUNNER_TEMP/buffy-blob-build.log"; fi
+          cp "$RUNNER_TEMP/buffy-blob-build.log" buffy-blob-build.log
+          git add -f buffy-blob-build.log
+          git commit -m "buffy-blob tweak build log" || true
+          git push --force origin ci-log-buffy-blob
