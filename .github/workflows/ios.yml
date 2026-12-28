@@ -218,12 +218,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="buffy-ask-tweak-v2"
+          TAG="buffy-ask-tweak-v2.1"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --target "${GITHUB_SHA}" \
-              --title "Buffy Ask Tweak v2" \
-              --notes "Two-way Buffy chat for rootless iPadOS 17 (Dopamine / ElleKit). Popup prompts can now show a 'Type your own reply' text field (prompt JSON \"input\": true); option buttons still post to ntfy. Settings > BuffyAsk adds a compose screen (text, image or video from Photos, uploaded to litterbox.catbox.moe 72h with catbox.moe fallback), GitHub token/owner/repo with Test connection, the ntfy prompt topic and the reply-box switch. Typed replies and compose messages create issues in 9hpcj25ckb-hash/pt-inbox (body starts with 'from: pt reply <id>' or 'from: pt compose', media links as 'media: <url>'). Install the .deb with dpkg -i, then respring." \
+              --title "Buffy Ask Tweak v2.1 (Settings fix)" \
+              --notes "Two-way Buffy chat for rootless iPadOS 17 (Dopamine / ElleKit), version 0.2.1. This release fixes the missing Settings entry in v2 (0.2.0): the PreferenceLoader entry now sets isController true and icon icon.png (PreferenceLoader needs isController to load the settings bundle as a controller screen), the bundle now has an icon, the bundle Info.plist has CFBundleSignature, and the deb depends on preferenceloader. Settings > BuffyAsk has the compose screen (text, image or video from Photos, uploaded to litterbox.catbox.moe 72h with catbox.moe fallback), GitHub token/owner/repo with Test connection, the ntfy prompt topic and the reply-box switch. Popup prompts with \"input\": true show a 'Type your own reply' field; option buttons still post to ntfy. Typed replies and compose messages create issues in 9hpcj25ckb-hash/pt-inbox. Install the .deb with dpkg -i, then respring. Open Settings and scroll down the Settings list to BuffyAsk." \
               --latest=false
           fi
           gh release upload "$TAG" "$DEB_PATH" --clobber
