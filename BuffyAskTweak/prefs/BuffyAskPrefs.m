@@ -146,9 +146,9 @@ static NSString *BATrimmed(NSString *text) {
     UIButtonConfiguration *config = primary ? [UIButtonConfiguration filledButtonConfiguration] : [UIButtonConfiguration grayButtonConfiguration];
     config.title = title;
     config.cornerStyle = UIButtonConfigurationCornerStyleMedium;
-    config.titleTextAttributesTransformer = ^NSAttributedString *(NSAttributedString *incoming) {
-        NSMutableAttributedString *out = [incoming mutableCopy];
-        [out addAttribute:NSFontAttributeName value:[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline] range:NSMakeRange(0, out.length)];
+    config.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *incoming) {
+        NSMutableDictionary<NSAttributedStringKey, id> *out = [incoming mutableCopy];
+        out[NSFontAttributeName] = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
         return out;
     };
     button.configuration = config;
