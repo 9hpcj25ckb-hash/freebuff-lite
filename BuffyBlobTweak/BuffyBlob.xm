@@ -243,7 +243,7 @@ static NSString *BBSanitizeTitle(NSString *value, NSString *fallback) {
     return text;
 }
 
-+ (NSString *)normalizedEntriesJSON:(NSArray *)rawEntries {
++ (NSArray<NSDictionary *> *)normalizedEntriesJSON:(NSArray *)rawEntries {
     NSMutableArray<NSDictionary *> *entries = [NSMutableArray array];
     for (id item in rawEntries) {
         if (entries.count >= kMaxApps) break;
@@ -354,3 +354,14 @@ static NSString *BBSanitizeTitle(NSString *value, NSString *fallback) {
 @end
 
 #include "BuffyBlobDND.inc"
+
+#pragma mark - Tweak entry point
+
+%ctor {
+    @autoreleasepool {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            BBLog("loaded");
+            [[BuffyBlobController shared] start];
+        });
+    }
+}
