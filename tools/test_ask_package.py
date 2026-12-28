@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Tests for the BuffyAsk tweak package (v2: SpringBoard tweak + settings bundle).
+"""Tests for the BuffyAsk tweak package (0.2.1: SpringBoard tweak + settings bundle).
 
 Checks the built .deb (control fields, file layout, SpringBoard-only filter,
-arm64 binaries, preference bundle plists, embedded endpoints and keys).
+arm64 binaries, preference bundle plists, the PreferenceLoader entry keys that
+make Settings list the pane, embedded endpoints and keys).
 Exit code 0 means all checks passed.
 """
 
@@ -24,6 +25,7 @@ PREFS_BUNDLE = os.path.join(JB, "Library", "PreferenceBundles", "BuffyAskPrefs.b
 ENTRY_PLIST = os.path.join(JB, "Library", "PreferenceLoader", "Preferences", "BuffyAsk.plist")
 DYLIB_NAME = "BuffyAsk.dylib"
 FILTER_NAME = "BuffyAsk.plist"
+ICONS = [("icon.png", 29), ("icon@2x.png", 58), ("icon@3x.png", 87)]
 
 
 def check(condition, label, detail=""):
@@ -62,6 +64,47 @@ def macho_info(data):
     return (False, 0, 0, False)
 
 
+def macho_symbols(data):
+    """Return [(name, n_type, n_sect, n_desc, n_value)] for a thin 64-bit Mach-O."""
+    symbols = []
+    if len(data) < 32:
+        return symbols
+    magic, _cputype, _cpusub, _filetype, ncmds, _sizeofcmds, _flags, _res = struct.unpack_from("<IIIIIIII", data, 0)
+    if magic != 0xfeedfacf:
+        return symbols
+    off = 32
+    for _ in range(ncmds):
+        if off + 8 > len(data):
+            break
+        cmd, cmdsize = struct.unpack_from("<II", data, off)
+        if cmdsize < 8:
+            break
+        if cmd == 0x2 and off + 24 <= len(data):  # LC_SYMTAB
+            symoff, nsyms, stroff, strsize = struct.unpack_from("<IIII", data, off + 8)
+            for j in range(nsyms):
+                if symoff + (j + 1) * 16 > len(data):
+                    break
+                n_strx, n_type, n_sect, n_desc, n_value = struct.unpack_from("<IBBHQ", data, symoff + j * 16)
+                if n_strx >= strsize or stroff + n_strx >= len(data):
+                    continue
+                end = data.find(b"\0", stroff + n_strx)
+                if end < 0:
+                    continue
+                name = data[stroff + n_strx:end].decode("utf-8", "replace")
+                symbols.append((name, n_type, n_sect, n_desc, n_value))
+        off += cmdsize
+    return symbols
+
+
+def png_size(data):
+    """Return (width, height) for a PNG, or None when the bytes are not a PNG."""
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    if data[12:16] != b"IHDR":
+        return None
+    return struct.unpack_from(">II", data, 16)
+
+
 def read_bytes(path):
     with open(path, "rb") as handle:
         return handle.read()
@@ -80,11 +123,12 @@ def test_deb(deb_path):
     version = dpkg_field(deb_path, "Version")
     if match:
         check(version == match.group(1), "Version matches the deb file name", version)
-    check(version == "0.2.0", "Version is 0.2.0", version)
+    check(version == "0.2.1", "Version is 0.2.1", version)
     depends = dpkg_field(deb_path, "Depends")
     check("ellekit | mobilesubstrate" in depends,
           "Depends includes ellekit | mobilesubstrate", depends)
     check("firmware (>= 17.0)" in depends, "Depends includes firmware (>= 17.0)", depends)
+    check("preferenceloader" in depends, "Depends includes preferenceloader", depends)
 
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["dpkg-deb", "-x", deb_path, tmp], check=True)
@@ -99,8 +143,8 @@ def test_deb(deb_path):
             os.path.join(DYLIB_DIR, FILTER_NAME),
             os.path.join(PREFS_BUNDLE, "BuffyAskPrefs"),
             os.path.join(PREFS_BUNDLE, "Info.plist"),
-            ENTRY_PLIST,
-        ]
+            os.path.join(ENTRY_PLIST),
+        ] + [os.path.join(PREFS_BUNDLE, icon_name) for icon_name, _size in ICONS]
         for rel in required_files:
             check(rel in files, "deb contains " + rel)
         check(not any("BuffyBlob" in p or "buffyblob" in p.lower() for p in files),
@@ -159,6 +203,16 @@ def test_deb(deb_path):
         check(cputype == 0x0100000C, "prefs binary cputype is arm64", hex(cputype))
         check(filetype in (6, 8), "prefs binary is MH_DYLIB or MH_BUNDLE", filetype)
 
+        prefs_symbols = macho_symbols(prefs)
+        defined_class = any(sym[0] == "_OBJC_CLASS_$_BuffyAskPrefsListController"
+                            and (sym[1] & 0x0E) == 0x0E for sym in prefs_symbols)
+        check(defined_class, "prefs binary defines BuffyAskPrefsListController")
+        pslist = [sym for sym in prefs_symbols if sym[0] == "_OBJC_CLASS_$_PSListController"]
+        check(len(pslist) == 1 and (pslist[0][1] & 0x0E) == 0 and (pslist[0][3] >> 8) == 0xFE,
+              "prefs binary resolves PSListController from Preferences.framework at load time",
+              pslist)
+        check(b"PhotosUI.framework" in prefs, "prefs binary links PhotosUI.framework")
+
         prefs_strings = [
             b"BuffyAskPrefsListController",
             b"api.github.com",
@@ -193,11 +247,23 @@ def test_deb(deb_path):
               "prefs bundle identifier", info.get("CFBundleIdentifier"))
         check(info.get("CFBundleExecutable") == "BuffyAskPrefs",
               "prefs bundle executable name", info.get("CFBundleExecutable"))
+        check(info.get("CFBundleSignature") == "????",
+              "prefs Info.plist has CFBundleSignature", info.get("CFBundleSignature"))
+        check(info.get("CFBundleShortVersionString") == version,
+              "prefs bundle version matches the package", info.get("CFBundleShortVersionString"))
         check(info.get("NSPrincipalClass") == "BuffyAskPrefsListController",
               "prefs principal class", info.get("NSPrincipalClass"))
         usage = info.get("NSPhotoLibraryUsageDescription")
         check(isinstance(usage, str) and len(usage) > 10,
               "prefs Info.plist has NSPhotoLibraryUsageDescription", usage)
+
+        # Bundle icons.
+        for icon_name, expected_side in ICONS:
+            icon_path = os.path.join(tmp, PREFS_BUNDLE, icon_name)
+            icon_bytes = read_bytes(icon_path) if os.path.isfile(icon_path) else b""
+            check(png_size(icon_bytes) == (expected_side, expected_side),
+                  "bundle icon %s is a %dx%d PNG" % (icon_name, expected_side, expected_side),
+                  png_size(icon_bytes))
 
         # PreferenceLoader entry.
         entry = plistlib.loads(read_bytes(entry_path))
@@ -212,6 +278,21 @@ def test_deb(deb_path):
                   entry_dict.get("cell"))
             check(entry_dict.get("label") == "BuffyAsk", "entry label is BuffyAsk",
                   entry_dict.get("label"))
+            check(entry_dict.get("isController") is True,
+                  "entry sets isController true so PreferenceLoader loads the bundle as a controller",
+                  entry_dict.get("isController"))
+            check(entry_dict.get("icon") == "icon.png", "entry icon is icon.png",
+                  entry_dict.get("icon"))
+            check(sorted(entry_dict.keys()) == ["bundle", "cell", "detail", "icon", "isController", "label"],
+                  "entry has the standard PreferenceLoader keys", sorted(entry_dict.keys()))
+            bundle_dir = os.path.join(tmp, PREFS_BUNDLE)
+            check(os.path.isdir(bundle_dir)
+                  and str(entry_dict.get("bundle")) + ".bundle" == os.path.basename(bundle_dir),
+                  "entry bundle name matches the installed bundle directory",
+                  entry_dict.get("bundle"))
+            check(entry_dict.get("detail") == info.get("NSPrincipalClass"),
+                  "entry detail class matches the bundle NSPrincipalClass",
+                  (entry_dict.get("detail"), info.get("NSPrincipalClass")))
         return dylib, version
 
 
