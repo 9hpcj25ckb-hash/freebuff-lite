@@ -161,7 +161,7 @@ jobs:
 
   buffy-ask-tweak:
     if: ${{ !startsWith(github.ref_name, 'buffy-ask-tweak-v1') }}
-    runs-on: macos-15
+    runs-on: macos-14
     timeout-minutes: 30
     env:
       THEOS: ${{ github.workspace }}/theos
