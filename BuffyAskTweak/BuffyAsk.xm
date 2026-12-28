@@ -1,24 +1,44 @@
-// BuffyAsk.xm
+// BuffyAsk.xm  (v2)
 //
 // Rootless SpringBoard tweak (Dopamine / ElleKit / MobileSubstrate).
-// It listens on the ntfy.sh ask topic and shows a native UIAlertController
-// alert on top of every app. The chosen option is posted back to the ntfy.sh
-// reply topic.
+// It listens on the ntfy.sh prompt topic and shows a native UIAlertController
+// alert on top of every app. The popup has the option buttons from the prompt,
+// and an optional "Type your own reply" text field.
+//   - Option buttons post back to the ntfy.sh reply topic (as in v1).
+//   - Typed replies and messages from the compose screen (Settings > BuffyAsk)
+//     create an issue in the GitHub repo set in Settings, which wakes Buffy.
+//
+// Settings are shared with the preference bundle through the NSUserDefaults
+// suite "com.nirab.buffyasktweak".
 
 #import <UIKit/UIKit.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <os/log.h>
 
 // ---------------------------------------------------------------------------
-// ntfy settings. Change these constants here if you ever need another topic.
+// ntfy settings. The prompt topic can be changed in Settings > BuffyAsk.
 // ---------------------------------------------------------------------------
-static NSString * const kNTFYServerURL = @"https://ntfy.sh";
-static NSString * const kAskTopic      = @"buffy_ask_nirabkc77";
-static NSString * const kReplyTopic    = @"buffy_btw_nirabkc77";
-static NSString * const kReplyTitle    = @"buffy popup answer";
+static NSString * const kNTFYServerURL      = @"https://ntfy.sh";
+static NSString * const kDefaultAskTopic    = @"buffy_ask_nirabkc77";
+static NSString * const kReplyTopic         = @"buffy_btw_nirabkc77";
+static NSString * const kReplyTitle         = @"buffy popup answer";
 
 // First lookup window when no last message id is stored yet.
-static NSString * const kFirstRunSince = @"12h";
+static NSString * const kFirstRunSince      = @"12h";
+
+// ---------------------------------------------------------------------------
+// GitHub route (creates issues in pt-inbox, which wakes Buffy).
+// ---------------------------------------------------------------------------
+static NSString * const kGitHubAPIBase        = @"https://api.github.com";
+static NSString * const kDefaultGitHubOwner   = @"9hpcj25ckb-hash";
+static NSString * const kDefaultGitHubRepo    = @"pt-inbox";
+
+// Preference keys (written by the BuffyAsk settings bundle).
+static NSString * const kPrefGitHubToken      = @"githubToken";
+static NSString * const kPrefGitHubOwner      = @"githubOwner";
+static NSString * const kPrefGitHubRepo       = @"githubRepo";
+static NSString * const kPrefPromptTopic      = @"ntfyPromptTopic";
+static NSString * const kPrefShowReplyBox     = @"showReplyBox";
 
 // ---------------------------------------------------------------------------
 // Local storage and limits.
@@ -28,6 +48,7 @@ static NSString * const kLastMessageIDKey  = @"lastSeenNTFYMessageID";
 static NSString * const kShownPromptIDsKey = @"shownPromptIDs";
 static const NSUInteger kMaxRememberedPromptIDs = 50;
 static const NSUInteger kMaxOptions = 4;
+static const NSUInteger kMaxTitleChars = 40;
 
 static os_log_t BuffyAskLog(void) {
     static os_log_t log;
@@ -40,6 +61,156 @@ static os_log_t BuffyAskLog(void) {
 
 #define BASLog(fmt, ...) os_log(BuffyAskLog(), "[BuffyAsk] " fmt, ##__VA_ARGS__)
 
+#pragma mark - Small helpers
+
+static NSString *BATrimmedString(id value) {
+    if (![value isKindOfClass:[NSString class]]) return nil;
+    return [(NSString *)value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+// First line of an issue body: "from: pt reply <id>" or "from: pt compose".
+static NSString *BAGitHubIssueBody(NSString *fromLine, NSString *text, NSArray<NSString *> *mediaURLs) {
+    NSMutableString *body = [NSMutableString stringWithString:fromLine ?: @"from: pt compose"];
+    NSString *trimmed = BATrimmedString(text);
+    if (trimmed.length > 0) {
+        [body appendString:@"\n\n"];
+        [body appendString:trimmed];
+    }
+    if (mediaURLs.count > 0) {
+        [body appendString:@"\n\n"];
+        for (NSString *url in mediaURLs) {
+            if (![url isKindOfClass:[NSString class]] || url.length == 0) continue;
+            [body appendFormat:@"media: %@\n", url];
+        }
+    }
+    return [body copy];
+}
+
+// Short issue title: "pt: <first 40 chars>".
+static NSString *BAGitHubIssueTitle(NSString *text, NSString *fallback) {
+    NSString *flat = BATrimmedString(text) ?: @"";
+    flat = [flat stringByReplacingOccurrencesOfString:@"\r" withString:@" "];
+    flat = [flat stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+    flat = [flat stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (flat.length == 0) flat = fallback.length > 0 ? fallback : @"message";
+    if (flat.length > kMaxTitleChars) {
+        NSRange range = [flat rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, kMaxTitleChars)];
+        flat = [flat substringWithRange:range];
+    }
+    return [@"pt: " stringByAppendingString:flat];
+}
+
+#pragma mark - Settings (written by the BuffyAsk settings bundle)
+
+@interface BuffyAskSettings : NSObject
+@property (nonatomic, copy) NSString *githubToken;
+@property (nonatomic, copy) NSString *githubOwner;
+@property (nonatomic, copy) NSString *githubRepo;
+@property (nonatomic, copy) NSString *promptTopic;
+@property (nonatomic, assign) BOOL showReplyBox;
++ (instancetype)current;
+@end
+
+@implementation BuffyAskSettings
+
++ (instancetype)current {
+    BuffyAskSettings *settings = [[BuffyAskSettings alloc] init];
+    settings.githubToken = @"";
+    settings.githubOwner = kDefaultGitHubOwner;
+    settings.githubRepo = kDefaultGitHubRepo;
+    settings.promptTopic = kDefaultAskTopic;
+    settings.showReplyBox = YES;
+    @try {
+        NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:kDefaultsSuite];
+        NSString *token = BATrimmedString([defaults stringForKey:kPrefGitHubToken]);
+        if (token.length > 0) settings.githubToken = token;
+        NSString *owner = BATrimmedString([defaults stringForKey:kPrefGitHubOwner]);
+        if (owner.length > 0) settings.githubOwner = owner;
+        NSString *repo = BATrimmedString([defaults stringForKey:kPrefGitHubRepo]);
+        if (repo.length > 0) settings.githubRepo = repo;
+        NSString *topic = BATrimmedString([defaults stringForKey:kPrefPromptTopic]);
+        if (topic.length > 0) settings.promptTopic = topic;
+        id stored = [defaults objectForKey:kPrefShowReplyBox];
+        if ([stored isKindOfClass:[NSNumber class]]) {
+            settings.showReplyBox = [(NSNumber *)stored boolValue];
+        }
+    } @catch (NSException *exception) {
+        BASLog("settings read failed: %{public}@", exception.reason ?: @"unknown");
+    }
+    return settings;
+}
+
+@end
+
+#pragma mark - GitHub issue helper
+
+typedef void (^BAGitHubCompletion)(BOOL ok, NSString *issueURL, NSString *errorMessage);
+
+static NSURLSession *BAGitHubSession(void) {
+    static NSURLSession *session;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        config.timeoutIntervalForRequest = 20.0;
+        config.timeoutIntervalForResource = 30.0;
+        session = [NSURLSession sessionWithConfiguration:config];
+    });
+    return session;
+}
+
+// POST https://api.github.com/repos/{owner}/{repo}/issues with {title, body}.
+static void BAGitHubCreateIssue(NSString *token, NSString *owner, NSString *repo, NSString *title, NSString *body, BAGitHubCompletion completion) {
+    if (completion) {
+        if (token.length == 0) {
+            completion(NO, nil, @"No GitHub token. Open Settings > BuffyAsk and add one.");
+            return;
+        }
+        NSString *urlString = [NSString stringWithFormat:@"%@/repos/%@/%@/issues", kGitHubAPIBase, owner, repo];
+        NSURL *url = [NSURL URLWithString:urlString];
+        if (!url) {
+            completion(NO, nil, @"Bad GitHub repo setting.");
+            return;
+        }
+        NSDictionary *payload = @{ @"title": title ?: @"pt: message", @"body": body ?: @"" };
+        NSError *jsonError = nil;
+        NSData *jsonData = [NSJSONSerialization dataWithJSONObject:payload options:0 error:&jsonError];
+        if (!jsonData) {
+            completion(NO, nil, @"Could not build the issue body.");
+            return;
+        }
+        NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20.0];
+        request.HTTPMethod = @"POST";
+        request.HTTPBody = jsonData;
+        [request setValue:[@"Bearer " stringByAppendingString:token] forHTTPHeaderField:@"Authorization"];
+        [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+        [request setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+        [request setValue:@"2022-11-28" forHTTPHeaderField:@"X-GitHub-Api-Version"];
+        [request setValue:@"BuffyAsk" forHTTPHeaderField:@"User-Agent"];
+
+        NSURLSessionDataTask *task = [BAGitHubSession() dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            if (error) {
+                completion(NO, nil, error.localizedDescription ?: @"Network error");
+                return;
+            }
+            NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+            NSDictionary *json = nil;
+            if (data.length > 0) {
+                id object = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+                if ([object isKindOfClass:[NSDictionary class]]) json = (NSDictionary *)object;
+            }
+            if (status >= 200 && status < 300) {
+                NSString *htmlURL = [json[@"html_url"] isKindOfClass:[NSString class]] ? json[@"html_url"] : nil;
+                completion(YES, htmlURL, nil);
+                return;
+            }
+            NSString *message = [json[@"message"] isKindOfClass:[NSString class]] ? json[@"message"] : nil;
+            NSString *detail = message.length > 0 ? [NSString stringWithFormat:@"GitHub HTTP %ld: %@", (long)status, message] : [NSString stringWithFormat:@"GitHub HTTP %ld", (long)status];
+            completion(NO, nil, detail);
+        }];
+        [task resume];
+    }
+}
+
 #pragma mark - Prompt model
 
 @interface BuffyAskPrompt : NSObject
@@ -48,6 +219,9 @@ static os_log_t BuffyAskLog(void) {
 @property (nonatomic, copy, readonly) NSString *body;
 @property (nonatomic, copy, readonly) NSArray<NSString *> *options;
 @property (nonatomic, assign, readonly) BOOL sound;
+// "input" in the prompt JSON. When the key is missing, the Settings switch decides.
+@property (nonatomic, assign, readonly) BOOL inputSpecified;
+@property (nonatomic, assign, readonly) BOOL inputValue;
 + (nullable instancetype)promptWithJSONData:(NSData *)data;
 @end
 
@@ -75,21 +249,26 @@ static os_log_t BuffyAskLog(void) {
         return nil;
     }
 
-    NSArray *rawOptions = [json[@"options"] isKindOfClass:[NSArray class]] ? json[@"options"] : nil;
-    if (!rawOptions) {
-        BASLog("prompt JSON has no options array");
-        return nil;
+    BOOL inputSpecified = NO;
+    BOOL inputValue = NO;
+    if ([json[@"input"] isKindOfClass:[NSNumber class]]) {
+        inputSpecified = YES;
+        inputValue = [(NSNumber *)json[@"input"] boolValue];
     }
+
+    NSArray *rawOptions = [json[@"options"] isKindOfClass:[NSArray class]] ? json[@"options"] : nil;
     NSMutableArray<NSString *> *options = [NSMutableArray array];
     for (id item in rawOptions) {
         if (![item isKindOfClass:[NSString class]]) continue;
-        NSString *text = [(NSString *)item stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        NSString *text = BATrimmedString(item);
         if (text.length == 0) continue;
         [options addObject:text];
         if (options.count >= kMaxOptions) break;
     }
-    if (options.count == 0) {
-        BASLog("prompt JSON has no usable options");
+
+    // A prompt needs option buttons, a reply box, or both.
+    if (options.count == 0 && !inputValue) {
+        BASLog("prompt JSON has no usable options and no reply box");
         return nil;
     }
 
@@ -100,11 +279,13 @@ static os_log_t BuffyAskLog(void) {
     prompt->_title = [title copy];
     prompt->_body = [body copy];
     prompt->_options = [options copy];
+    prompt->_inputSpecified = inputSpecified;
+    prompt->_inputValue = inputValue;
 
     // Sound is on by default. Set "sound": false in the JSON to turn it off.
     BOOL sound = YES;
     if ([json[@"sound"] isKindOfClass:[NSNumber class]]) {
-        sound = [json[@"sound"] boolValue];
+        sound = [(NSNumber *)json[@"sound"] boolValue];
     }
     prompt->_sound = sound;
     return prompt;
@@ -139,8 +320,12 @@ static os_log_t BuffyAskLog(void) {
     UIWindow *_alertWindow;
     UIViewController *_rootViewController;
     UIAlertController *_alertController;
+    UITextField *_replyField;
+    UIAlertAction *_sendAction;
     NSMutableArray<BuffyAskPrompt *> *_queue;
     BOOL _showing;
+    UIWindow *_noticeWindow;
+    UIViewController *_noticeRootViewController;
 }
 
 + (instancetype)shared {
@@ -185,12 +370,15 @@ static os_log_t BuffyAskLog(void) {
         AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
     }
 
-    UIWindow *window = [self createAlertWindow];
-    if (!window) {
+    UIViewController *root = nil;
+    UIWindow *window = [self createWindowAtLevel:(UIWindowLevelAlert + 100.0) root:&root];
+    if (!window || !root) {
         BASLog("no window available for alert");
         [self finishCurrentAlert];
         return;
     }
+    _alertWindow = window;
+    _rootViewController = root;
 
     NSString *title = prompt.title.length > 0 ? prompt.title : @"Buffy asks";
     NSString *message = prompt.body.length > 0 ? prompt.body : nil;
@@ -198,7 +386,22 @@ static os_log_t BuffyAskLog(void) {
                                                                                message:message
                                                                         preferredStyle:UIAlertControllerStyleAlert];
 
+    BuffyAskSettings *settings = [BuffyAskSettings current];
+    BOOL showReplyBox = prompt.inputSpecified ? prompt.inputValue : settings.showReplyBox;
+
     __weak typeof(self) weakSelf = self;
+    if (showReplyBox) {
+        [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+            BuffyAskAlertPresenter *strongSelf = weakSelf;
+            textField.placeholder = @"Type your own reply...";
+            textField.autocapitalizationType = UITextAutocapitalizationTypeSentences;
+            textField.returnKeyType = UIReturnKeySend;
+            textField.clearButtonMode = UITextFieldViewModeWhileEditing;
+            textField.enablesReturnKeyAutomatically = YES;
+            if (strongSelf) strongSelf->_replyField = textField;
+        }];
+    }
+
     [prompt.options enumerateObjectsUsingBlock:^(NSString *option, NSUInteger idx, BOOL *stop) {
         NSInteger choiceIndex = (NSInteger)idx + 1;
         UIAlertAction *action = [UIAlertAction actionWithTitle:option style:UIAlertActionStyleDefault handler:^(UIAlertAction *alertAction) {
@@ -208,6 +411,23 @@ static os_log_t BuffyAskLog(void) {
         }];
         [alert addAction:action];
     }];
+
+    if (showReplyBox) {
+        UIAlertAction *send = [UIAlertAction actionWithTitle:@"Send" style:UIAlertActionStyleDefault handler:^(UIAlertAction *alertAction) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            NSString *text = BATrimmedString(strongSelf->_replyField.text);
+            if (text.length == 0) {
+                [strongSelf finishCurrentAlert];
+                return;
+            }
+            [strongSelf sendTypedReply:text forPrompt:prompt];
+        }];
+        send.enabled = NO;
+        _sendAction = send;
+        [alert addAction:send];
+    }
+
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *alertAction) {
         BASLog("prompt %{public}@ cancelled", prompt.promptID);
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -215,6 +435,12 @@ static os_log_t BuffyAskLog(void) {
     }]];
 
     _alertController = alert;
+    if (showReplyBox && _replyField) {
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(replyFieldChanged:)
+                                                     name:UITextFieldTextDidChangeNotification
+                                                   object:_replyField];
+    }
 
     // Let the new window finish its layout before presenting.
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -228,7 +454,7 @@ static os_log_t BuffyAskLog(void) {
         }
         @try {
             [presenter presentViewController:alert animated:YES completion:nil];
-            BASLog("alert shown for prompt %{public}@", prompt.promptID);
+            BASLog("alert shown for prompt %{public}@ (reply box %d)", prompt.promptID, showReplyBox ? 1 : 0);
         } @catch (NSException *exception) {
             BASLog("alert presentation failed: %{public}@", exception.reason ?: @"unknown");
             [strongSelf finishCurrentAlert];
@@ -236,13 +462,14 @@ static os_log_t BuffyAskLog(void) {
     });
 }
 
-- (UIWindow *)createAlertWindow {
-    if (_alertWindow) {
-        _alertWindow.hidden = YES;
-        _alertWindow = nil;
-        _rootViewController = nil;
-    }
+- (void)replyFieldChanged:(NSNotification *)notification {
+    UITextField *field = [notification.object isKindOfClass:[UITextField class]] ? notification.object : nil;
+    if (!field || field != _replyField) return;
+    _sendAction.enabled = (BATrimmedString(field.text).length > 0);
+}
 
+// Makes a transparent full-size window at the given level and returns it with its root.
+- (UIWindow *)createWindowAtLevel:(CGFloat)level root:(UIViewController *__strong *)outRoot {
     UIWindowScene *windowScene = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:[UIWindowScene class]]) continue;
@@ -261,7 +488,7 @@ static os_log_t BuffyAskLog(void) {
         } else {
             window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
         }
-        window.windowLevel = UIWindowLevelAlert + 100.0;
+        window.windowLevel = level;
         window.backgroundColor = [UIColor clearColor];
         window.opaque = NO;
 
@@ -269,15 +496,12 @@ static os_log_t BuffyAskLog(void) {
         root.view.backgroundColor = [UIColor clearColor];
         window.rootViewController = root;
 
-        _alertWindow = window;
-        _rootViewController = root;
+        if (outRoot) *outRoot = root;
         [window makeKeyAndVisible];
         return window;
     } @catch (NSException *exception) {
         BASLog("alert window creation failed: %{public}@", exception.reason ?: @"unknown");
         window.hidden = YES;
-        _alertWindow = nil;
-        _rootViewController = nil;
         return nil;
     }
 }
@@ -289,6 +513,65 @@ static os_log_t BuffyAskLog(void) {
     [self finishCurrentAlert];
 }
 
+// Typed reply: creates a GitHub issue "from: pt reply <id>" in the repo from Settings.
+- (void)sendTypedReply:(NSString *)text forPrompt:(BuffyAskPrompt *)prompt {
+    BASLog("typed reply for %{public}@ (%lu chars)", prompt.promptID, (unsigned long)text.length);
+    [self finishCurrentAlert];
+
+    BuffyAskSettings *settings = [BuffyAskSettings current];
+    if (settings.githubToken.length == 0) {
+        [self presentNoticeWithTitle:@"Not sent" message:@"Add a GitHub token in Settings > BuffyAsk, then try again."];
+        return;
+    }
+    NSString *fromLine = [NSString stringWithFormat:@"from: pt reply %@", prompt.promptID ?: @""];
+    NSString *title = BAGitHubIssueTitle(text, @"reply");
+    NSString *body = BAGitHubIssueBody(fromLine, text, nil);
+    __weak typeof(self) weakSelf = self;
+    BAGitHubCreateIssue(settings.githubToken, settings.githubOwner, settings.githubRepo, title, body, ^(BOOL ok, NSString *issueURL, NSString *errorMessage) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            BuffyAskAlertPresenter *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (ok) {
+                BASLog("typed reply sent as issue %{public}@", issueURL ?: @"(no url)");
+            } else {
+                BASLog("typed reply failed: %{public}@", errorMessage ?: @"unknown");
+                [strongSelf presentNoticeWithTitle:@"Send failed" message:errorMessage ?: @"Unknown error"];
+            }
+        });
+    });
+}
+
+// Small alert used for send errors (its window sits just under prompt windows).
+- (void)presentNoticeWithTitle:(NSString *)title message:(NSString *)message {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_noticeWindow) {
+            self->_noticeWindow.hidden = YES;
+            self->_noticeWindow = nil;
+            self->_noticeRootViewController = nil;
+        }
+        UIViewController *root = nil;
+        UIWindow *window = [self createWindowAtLevel:(UIWindowLevelAlert + 50.0) root:&root];
+        if (!window || !root) return;
+        self->_noticeWindow = window;
+        self->_noticeRootViewController = root;
+
+        UIAlertController *notice = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+        __weak typeof(self) weakSelf = self;
+        [notice addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                BuffyAskAlertPresenter *strongSelf = weakSelf;
+                if (!strongSelf) return;
+                if (strongSelf->_noticeWindow == window) {
+                    strongSelf->_noticeWindow.hidden = YES;
+                    strongSelf->_noticeWindow = nil;
+                    strongSelf->_noticeRootViewController = nil;
+                }
+            });
+        }]];
+        [root presentViewController:notice animated:YES completion:nil];
+    });
+}
+
 - (void)finishCurrentAlert {
     if (![NSThread isMainThread]) {
         __weak typeof(self) weakSelf = self;
@@ -297,6 +580,12 @@ static os_log_t BuffyAskLog(void) {
         });
         return;
     }
+
+    if (_replyField) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self name:UITextFieldTextDidChangeNotification object:_replyField];
+    }
+    _replyField = nil;
+    _sendAction = nil;
 
     UIWindow *window = _alertWindow;
     UIViewController *root = _rootViewController;
@@ -313,401 +602,7 @@ static os_log_t BuffyAskLog(void) {
 
 @end
 
-#pragma mark - ntfy listener
-
-@implementation BuffyAskListener {
-    NSUserDefaults *_defaults;
-    NSURLSession *_streamSession;
-    NSURLSession *_pollSession;
-    NSURLSession *_postSession;
-    NSURLSessionDataTask *_streamTask;
-    NSMutableData *_lineBuffer;
-    NSMutableArray<NSString *> *_shownPromptIDs;
-    NSMutableSet<NSString *> *_seenMessageIDs;
-    NSString *_lastMessageID;
-    BOOL _started;
-    BOOL _baselineDone;
-    BOOL _reconnectScheduled;
-    NSUInteger _retryDelay;
-}
-
-+ (instancetype)shared {
-    static BuffyAskListener *shared;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        shared = [[BuffyAskListener alloc] init];
-    });
-    return shared;
-}
-
-- (void)start {
-    if (![NSThread isMainThread]) {
-        __weak typeof(self) weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf start];
-        });
-        return;
-    }
-    if (_started) return;
-    _started = YES;
-    _retryDelay = 2;
-    _lineBuffer = [NSMutableData data];
-    _seenMessageIDs = [NSMutableSet set];
-
-    @try {
-        _defaults = [[NSUserDefaults alloc] initWithSuiteName:kDefaultsSuite];
-        _lastMessageID = [_defaults stringForKey:kLastMessageIDKey];
-        NSArray<NSString *> *saved = [_defaults stringArrayForKey:kShownPromptIDsKey];
-        _shownPromptIDs = saved ? [saved mutableCopy] : [NSMutableArray array];
-    } @catch (NSException *exception) {
-        BASLog("defaults load failed: %{public}@", exception.reason ?: @"unknown");
-        _defaults = nil;
-        _shownPromptIDs = [NSMutableArray array];
-    }
-
-    NSURLSessionConfiguration *streamConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    streamConfig.timeoutIntervalForRequest = 120.0;
-    streamConfig.timeoutIntervalForResource = 0;
-    streamConfig.HTTPAdditionalHeaders = @{ @"Cache-Control": @"no-cache" };
-    _streamSession = [NSURLSession sessionWithConfiguration:streamConfig delegate:self delegateQueue:[NSOperationQueue mainQueue]];
-
-    NSURLSessionConfiguration *pollConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    pollConfig.timeoutIntervalForRequest = 20.0;
-    pollConfig.timeoutIntervalForResource = 30.0;
-    _pollSession = [NSURLSession sessionWithConfiguration:pollConfig];
-
-    NSURLSessionConfiguration *postConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    postConfig.timeoutIntervalForRequest = 20.0;
-    postConfig.timeoutIntervalForResource = 30.0;
-    _postSession = [NSURLSession sessionWithConfiguration:postConfig];
-
-    if (_lastMessageID.length > 0) {
-        BASLog("starting, resuming after %{public}@", _lastMessageID);
-        [self openStream];
-    } else {
-        BASLog("starting, no saved message id, first-run lookup");
-        [self fetchFirstRun];
-    }
-}
-
-#pragma mark First run
-
-- (void)fetchFirstRun {
-    if (![NSThread isMainThread]) {
-        __weak typeof(self) weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf fetchFirstRun];
-        });
-        return;
-    }
-    NSString *urlString = [NSString stringWithFormat:@"%@/%@/json?poll=1&since=%@", kNTFYServerURL, kAskTopic, kFirstRunSince];
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url || !_pollSession) {
-        [self scheduleRetry];
-        return;
-    }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20.0];
-    [request setValue:@"application/x-ndjson" forHTTPHeaderField:@"Accept"];
-    [request setValue:@"no-cache" forHTTPHeaderField:@"Cache-Control"];
-
-    __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [_pollSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-
-            if (error) {
-                BASLog("first-run lookup failed: %{public}@", error.localizedDescription);
-                [strongSelf scheduleRetry];
-                return;
-            }
-            NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
-            if (status < 200 || status >= 300) {
-                BASLog("first-run lookup HTTP %ld", (long)status);
-                [strongSelf scheduleRetry];
-                return;
-            }
-
-            NSArray<NSDictionary *> *events = [strongSelf eventsFromData:data];
-            NSDictionary *newestMessage = nil;
-            NSString *newestID = nil;
-            for (NSDictionary *event in events) {
-                NSString *msgID = [event[@"id"] isKindOfClass:[NSString class]] ? event[@"id"] : nil;
-                if (msgID.length > 0) newestID = msgID;
-                if ([event[@"event"] isKindOfClass:[NSString class]] && [event[@"event"] isEqualToString:@"message"]) {
-                    newestMessage = event;
-                }
-            }
-
-            // Show only the newest prompt in the window. Older ones are skipped.
-            if (newestMessage) {
-                [strongSelf handleMessageEvent:newestMessage];
-            }
-            if (newestID.length > 0 && ![newestID isEqualToString:strongSelf->_lastMessageID]) {
-                [strongSelf rememberMessageID:newestID];
-            }
-            BASLog("first-run lookup done, newest id %{public}@", strongSelf->_lastMessageID ?: @"none");
-            strongSelf->_baselineDone = YES;
-            strongSelf->_retryDelay = 2;
-            [strongSelf openStream];
-        });
-    }];
-    [task resume];
-}
-
-#pragma mark Stream
-
-- (void)openStream {
-    if (![NSThread isMainThread]) {
-        __weak typeof(self) weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf openStream];
-        });
-        return;
-    }
-    if (!_started || !_streamSession) return;
-
-    NSURLSessionDataTask *oldTask = _streamTask;
-    _streamTask = nil;
-    [oldTask cancel];
-    [_lineBuffer setLength:0];
-    _reconnectScheduled = NO;
-
-    NSString *since = _lastMessageID.length > 0 ? _lastMessageID : @"none";
-    NSString *urlString = [NSString stringWithFormat:@"%@/%@/json?since=%@", kNTFYServerURL, kAskTopic, since];
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) {
-        BASLog("bad stream URL");
-        [self scheduleRetry];
-        return;
-    }
-
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:120.0];
-    [request setValue:@"application/x-ndjson" forHTTPHeaderField:@"Accept"];
-    [request setValue:@"no-cache" forHTTPHeaderField:@"Cache-Control"];
-
-    NSURLSessionDataTask *task = [_streamSession dataTaskWithRequest:request];
-    _streamTask = task;
-    BASLog("listening on %{public}@ since %{public}@", kAskTopic, since);
-    [task resume];
-}
-
-- (void)scheduleRetry {
-    if (![NSThread isMainThread]) {
-        __weak typeof(self) weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf scheduleRetry];
-        });
-        return;
-    }
-    if (!_started || _reconnectScheduled) return;
-    _reconnectScheduled = YES;
-
-    NSTimeInterval delay = (NSTimeInterval)MIN(_retryDelay, (NSUInteger)60);
-    _retryDelay = MIN(_retryDelay * 2, (NSUInteger)60);
-    BASLog("retrying in %.0f seconds", delay);
-
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        strongSelf->_reconnectScheduled = NO;
-        if (strongSelf->_lastMessageID.length > 0 || strongSelf->_baselineDone) {
-            [strongSelf openStream];
-        } else {
-            [strongSelf fetchFirstRun];
-        }
-    });
-}
-
-#pragma mark NSURLSessionDataDelegate (stream)
-
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
-    if (session != _streamSession) {
-        completionHandler(NSURLSessionResponseAllow);
-        return;
-    }
-    NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
-    if (status != 200) {
-        BASLog("stream HTTP %ld", (long)status);
-        completionHandler(NSURLSessionResponseCancel);
-        return;
-    }
-    [_lineBuffer setLength:0];
-    _retryDelay = 2;
-    completionHandler(NSURLSessionResponseAllow);
-}
-
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data {
-    if (session != _streamSession || data.length == 0) return;
-    [_lineBuffer appendData:data];
-
-    const char newline = '\n';
-    while (_lineBuffer.length > 0) {
-        NSRange searchRange = NSMakeRange(0, _lineBuffer.length);
-        NSRange newlineRange = [_lineBuffer rangeOfData:[NSData dataWithBytes:&newline length:1] options:0 range:searchRange];
-        if (newlineRange.location == NSNotFound) break;
-
-        NSData *lineData = [_lineBuffer subdataWithRange:NSMakeRange(0, newlineRange.location)];
-        [_lineBuffer replaceBytesInRange:NSMakeRange(0, newlineRange.location + newlineRange.length) withBytes:NULL length:0];
-        [self processLineData:lineData];
-    }
-
-    // Guard against a very long line without a newline.
-    if (_lineBuffer.length > 2 * 1024 * 1024) {
-        [_lineBuffer setLength:0];
-    }
-}
-
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
-    if (session != _streamSession) return;
-    if (task != _streamTask) return;
-    if (error) {
-        BASLog("stream ended: %{public}@", error.localizedDescription);
-    } else {
-        BASLog("stream closed by server");
-    }
-    _streamTask = nil;
-    [self scheduleRetry];
-}
-
-#pragma mark Message handling
-
-- (NSArray<NSDictionary *> *)eventsFromData:(NSData *)data {
-    NSMutableArray<NSDictionary *> *events = [NSMutableArray array];
-    if (data.length == 0) return events;
-    NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-    if (text.length == 0) return events;
-    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
-        NSData *lineData = [line dataUsingEncoding:NSUTF8StringEncoding];
-        if (lineData.length == 0) continue;
-        id object = [NSJSONSerialization JSONObjectWithData:lineData options:0 error:NULL];
-        if ([object isKindOfClass:[NSDictionary class]]) {
-            [events addObject:(NSDictionary *)object];
-        }
-    }
-    return events;
-}
-
-- (void)processLineData:(NSData *)lineData {
-    if (lineData.length == 0) return;
-    id object = nil;
-    @try {
-        object = [NSJSONSerialization JSONObjectWithData:lineData options:0 error:NULL];
-    } @catch (NSException *exception) {
-        return;
-    }
-    if (![object isKindOfClass:[NSDictionary class]]) return;
-
-    NSDictionary *event = (NSDictionary *)object;
-    NSString *eventType = [event[@"event"] isKindOfClass:[NSString class]] ? event[@"event"] : @"";
-    if ([eventType isEqualToString:@"open"]) {
-        BASLog("stream open");
-        return;
-    }
-    if (![eventType isEqualToString:@"message"]) {
-        return; // keepalive and other events
-    }
-    [self handleMessageEvent:event];
-}
-
-- (void)handleMessageEvent:(NSDictionary *)event {
-    NSString *ntfyID = [event[@"id"] isKindOfClass:[NSString class]] ? event[@"id"] : nil;
-    if (ntfyID.length == 0) return;
-    if ([ntfyID isEqualToString:_lastMessageID] || [_seenMessageIDs containsObject:ntfyID]) {
-        return; // already handled
-    }
-
-    // Mark the ntfy message as seen even if its payload is bad, so it never loops.
-    [_seenMessageIDs addObject:ntfyID];
-    [self rememberMessageID:ntfyID];
-
-    NSString *message = [event[@"message"] isKindOfClass:[NSString class]] ? event[@"message"] : nil;
-    if (message.length == 0) {
-        BASLog("ignoring empty message %{public}@", ntfyID);
-        return;
-    }
-
-    BuffyAskPrompt *prompt = [BuffyAskPrompt promptWithJSONData:[message dataUsingEncoding:NSUTF8StringEncoding]];
-    if (!prompt) {
-        BASLog("ignoring message %{public}@: prompt JSON is invalid", ntfyID);
-        return;
-    }
-    if ([_shownPromptIDs containsObject:prompt.promptID]) {
-        BASLog("skipping prompt %{public}@: already shown", prompt.promptID);
-        return;
-    }
-
-    [self rememberPromptID:prompt.promptID];
-    BASLog("new prompt %{public}@ with %lu option(s)", prompt.promptID, (unsigned long)prompt.options.count);
-    [[BuffyAskAlertPresenter shared] presentPrompt:prompt];
-}
-
-- (void)rememberMessageID:(NSString *)messageID {
-    if (messageID.length == 0) return;
-    _lastMessageID = [messageID copy];
-    if (_defaults) {
-        [_defaults setObject:messageID forKey:kLastMessageIDKey];
-        [_defaults synchronize];
-    }
-}
-
-- (void)rememberPromptID:(NSString *)promptID {
-    if (promptID.length == 0) return;
-    if (![_shownPromptIDs containsObject:promptID]) {
-        [_shownPromptIDs addObject:promptID];
-    }
-    while (_shownPromptIDs.count > kMaxRememberedPromptIDs) {
-        [_shownPromptIDs removeObjectAtIndex:0];
-    }
-    if (_defaults) {
-        [_defaults setObject:[_shownPromptIDs copy] forKey:kShownPromptIDsKey];
-        [_defaults synchronize];
-    }
-}
-
-#pragma mark Reply
-
-- (void)postReply:(NSString *)text {
-    if (text.length == 0) return;
-    NSString *urlString = [NSString stringWithFormat:@"%@/%@", kNTFYServerURL, kReplyTopic];
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) {
-        BASLog("bad reply URL");
-        return;
-    }
-
-    NSURLSession *session = _postSession;
-    if (!session) {
-        NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-        config.timeoutIntervalForRequest = 20.0;
-        config.timeoutIntervalForResource = 30.0;
-        session = [NSURLSession sessionWithConfiguration:config];
-        _postSession = session;
-    }
-
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20.0];
-    request.HTTPMethod = @"POST";
-    request.HTTPBody = [text dataUsingEncoding:NSUTF8StringEncoding];
-    [request setValue:@"text/plain; charset=utf-8" forHTTPHeaderField:@"Content-Type"];
-    [request setValue:kReplyTitle forHTTPHeaderField:@"Title"];
-
-    NSURLSessionDataTask *task = [session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        if (error) {
-            BASLog("reply POST failed: %{public}@", error.localizedDescription);
-            return;
-        }
-        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
-        if (status < 200 || status >= 300) {
-            BASLog("reply POST HTTP %ld", (long)status);
-            return;
-        }
-        BASLog("reply POST ok: %{public}@", text);
-    }];
-    [task resume];
-}
-
-@end
+#include "BuffyAskListener.inc"
 
 #pragma mark - Tweak entry point
 
