@@ -18,7 +18,9 @@ BUNDLE_NAME = BuffyAskPrefs
 BuffyAskPrefs_FILES = prefs/BuffyAskPrefs.m prefs/BuffyAskNet.m
 BuffyAskPrefs_CFLAGS = -fobjc-arc
 BuffyAskPrefs_FRAMEWORKS = UIKit Foundation PhotosUI
-BuffyAskPrefs_PRIVATE_FRAMEWORKS = Preferences
+# PSListController comes from Preferences.framework, which Settings already loads.
+# Leave it undefined at link time so the 16.5 SDK needs no private framework.
+BuffyAskPrefs_LDFLAGS = -Wl,-undefined,dynamic_lookup
 BuffyAskPrefs_INSTALL_PATH = /Library/PreferenceBundles
 BuffyAskPrefs_RESOURCE_DIRS = prefs/Resources
 
