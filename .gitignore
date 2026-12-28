@@ -8,3 +8,6 @@ Payload/
 xcuserdata/
 _shots/
 FreebuffLiteNative/Assets.xcassets/AppIcon.appiconset/*.png
+BuffyAskTweak/.theos/
+BuffyAskTweak/packages/
+buffy-ask-build.log

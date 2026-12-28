@@ -1,0 +1,9 @@
+Package: com.nirab.buffyasktweak
+Name: BuffyAsk
+Version: 0.0.1
+Architecture: iphoneos-arm64
+Description: SpringBoard popup for Buffy ntfy choices
+Maintainer: Nirab
+Author: Nirab
+Section: Tweaks
+Depends: firmware (>= 17.0), ellekit | mobilesubstrate
