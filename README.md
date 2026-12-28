@@ -7,7 +7,7 @@ two targets in one repository:
 | --- | --- | --- |
 | `FreebuffLite` | Web wrapper: shows freebuff.com/cloud in a WKWebView | `latest` → `freebuff-lite-unsigned.ipa` |
 | `FreebuffLiteNative` | Native SwiftUI client: talks to freebuff.com's workspace cloud API directly | `native-v3` → `freebuff-lite-native-unsigned.ipa` |
-| `BuffyAsk` tweak | Rootless SpringBoard tweak plus Settings bundle: two-way Buffy chat (popup with typed replies, compose screen, image/video links, GitHub wake-up) | `buffy-ask-tweak-v2` → `com.nirab.buffyasktweak_0.2.0_iphoneos-arm64.deb` |
+| `BuffyAsk` tweak | Rootless SpringBoard tweak plus Settings bundle: two-way Buffy chat (popup with typed replies, compose screen, image/video links, GitHub wake-up) | `buffy-ask-tweak-v2.1` → `com.nirab.buffyasktweak_0.2.1_iphoneos-arm64.deb` |
 
 The two apps are unsigned arm64 IPAs with a minimum of iOS 17.0, made for
 TrollStore Lite. No Apple developer account is needed.
@@ -17,7 +17,8 @@ TrollStore Lite. No Apple developer account is needed.
 A rootless Theos tweak injected into `com.apple.springboard` (package
 `com.nirab.buffyasktweak`) plus a settings bundle (`BuffyAskPrefs.bundle`) in
 the Settings app. It is for rootless jailbreaks (Dopamine, ElleKit, `/var/jb`).
-Version 0.2.0 is a full two-way chat with Buffy.
+Version 0.2.1 is a full two-way chat with Buffy. It fixes the Settings entry
+that was missing in 0.2.0.
 
 ### Popup (SpringBoard)
 
@@ -91,16 +92,24 @@ connection**, then **Save settings**.
 
 - `BuffyAskTweak/BuffyAsk.xm` (SpringBoard tweak, includes `BuffyAskListener.inc`)
 - `BuffyAskTweak/prefs/BuffyAskPrefs.m`, `BuffyAskNet.h/.m` (settings bundle)
-- `BuffyAskTweak/prefs/Resources/Info.plist`
+- `BuffyAskTweak/prefs/Resources/Info.plist`, `icon.png`, `icon@2x.png`, `icon@3x.png`
 - `BuffyAskTweak/layout/Library/PreferenceLoader/Preferences/BuffyAsk.plist`
 - `tools/test_ask_package.py` (deb checks, also run in CI)
 
-Install on the iPad: `dpkg -i com.nirab.buffyasktweak_0.2.0_iphoneos-arm64.deb`
+The deb depends on `preferenceloader` (PreferenceLoader). The PreferenceLoader
+entry sets `isController = true`, `detail = BuffyAskPrefsListController` and
+`icon = icon.png`; without `isController`, PreferenceLoader does not load the
+bundle as a controller screen, so no working BuffyAsk row appears in Settings.
+The bundle `Info.plist` has `NSPrincipalClass = BuffyAskPrefsListController`
+and carries the three icon files.
+
+Install on the iPad: `dpkg -i com.nirab.buffyasktweak_0.2.1_iphoneos-arm64.deb`
 (as root via SSH), then `killall -9 SpringBoard`. The deb installs the tweak
 under `/var/jb/Library/MobileSubstrate/DynamicLibraries/` (filter:
 `com.apple.springboard` only), the settings bundle under
 `/var/jb/Library/PreferenceBundles/BuffyAskPrefs.bundle/` and the settings entry
 under `/var/jb/Library/PreferenceLoader/Preferences/BuffyAsk.plist`.
+Open Settings and scroll down the Settings list to **BuffyAsk**.
 
 ## Native app (FreebuffLiteNative)
 
@@ -241,8 +250,9 @@ The `buffy-ask-tweak` job installs Theos and the iOS 16.5 SDK, builds the
 rootless `BuffyAsk` tweak and its settings bundle (`make package
 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless`), runs
 `tools/test_ask_package.py` on the built `.deb` (control fields, file list,
-SpringBoard-only filter, arm64 binaries, preference bundle plists, embedded
-strings), and publishes the `.deb` to release `buffy-ask-tweak-v2`
+SpringBoard-only filter, arm64 binaries, preference bundle plists, the
+PreferenceLoader entry keys (`isController`, `icon`), bundle icons, embedded
+strings), and publishes the `.deb` to release `buffy-ask-tweak-v2.1`
 (`--latest=false`). The app jobs skip pushes of `buffy-*` tags so a tweak
 release holds only its `.deb`.
 
