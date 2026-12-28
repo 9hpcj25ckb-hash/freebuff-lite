@@ -3,7 +3,7 @@ name: Build unsigned IPA
 on:
   push:
     branches: [main]
-    tags: ["v*", "buffy-ask-tweak-v*"]
+    tags: ["v*", "buffy-ask-tweak-v*", "buffy-blob-v*"]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ !startsWith(github.ref_name, 'buffy-') }}
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -81,6 +82,7 @@ jobs:
           echo "Published freebuff-lite-unsigned.ipa to release ${TAG}"
 
   native:
+    if: ${{ !startsWith(github.ref_name, 'buffy-') }}
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -158,6 +160,7 @@ jobs:
           echo "Published freebuff-lite-native-unsigned.ipa to release ${TAG}"
 
   buffy-ask-tweak:
+    if: ${{ !startsWith(github.ref_name, 'buffy-blob-v') }}
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -231,6 +234,87 @@ jobs:
               --target "${GITHUB_SHA}" \
               --title "Buffy Ask Tweak v1" \
               --notes "Rootless SpringBoard tweak for Dopamine / ElleKit. Shows a native popup alert for each new ntfy prompt on buffy_ask_nirabkc77 and posts the chosen option back to buffy_btw_nirabkc77. Install the .deb with dpkg -i, then respring." \
+              --latest=false
+          fi
+          gh release upload "$TAG" "$DEB_PATH" --clobber
+          echo "Published $(basename "$DEB_PATH") to release ${TAG}"
+
+  buffy-blob-tweak:
+    if: ${{ !startsWith(github.ref_name, 'buffy-ask-tweak-v') }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      THEOS: ${{ github.workspace }}/theos
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Theos dependencies
+        run: |
+          set -o pipefail
+          brew install make xz ldid dpkg 2>&1 | tee "$RUNNER_TEMP/buffy-blob-build.log"
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Check out Theos
+        uses: actions/checkout@v4
+        with:
+          repository: theos/theos
+          ref: master
+          submodules: recursive
+          path: theos
+
+      - name: Install iOS 16.5 SDK
+        run: |
+          set -euo pipefail
+          mkdir -p "$THEOS/sdks"
+          curl -fsSL -o "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" \
+            "https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz"
+          echo "5e0fd3f01266cce4ce012d4a99b38eb56578fca40d09edc81cd83dee958202fb  $RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
+
+      - name: Build rootless BuffyBlob tweak
+        run: |
+          set -euo pipefail
+          cd BuffyBlobTweak
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless 2>&1 | tee -a "$RUNNER_TEMP/buffy-blob-build.log"
+
+      - name: Save tweak build log on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-log-buffy-blob
+          if [ ! -f "$RUNNER_TEMP/buffy-blob-build.log" ]; then echo "no build log" > "$RUNNER_TEMP/buffy-blob-build.log"; fi
+          cp "$RUNNER_TEMP/buffy-blob-build.log" buffy-blob-build.log
+          git add -f buffy-blob-build.log
+          git commit -m "buffy-blob tweak build log" || true
+          git push --force origin ci-log-buffy-blob
+
+      - name: Package and test BuffyBlob deb
+        run: |
+          set -euo pipefail
+          DEB="$(ls BuffyBlobTweak/packages/com.nirab.buffyblobtweak_*_iphoneos-arm64.deb | head -n 1)"
+          test -f "$DEB"
+          dpkg-deb -c "$DEB" | head -n 20
+          python3 tools/test_blob_package.py "$DEB" --config BuffyBlobTweak/config.example.json 2>&1 | tee -a "$RUNNER_TEMP/buffy-blob-build.log"
+          ls -lh "$DEB"
+          echo "DEB_PATH=$DEB" >> "$GITHUB_ENV"
+
+      - name: Publish BuffyBlob tweak GitHub release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="buffy-blob-v1"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --target "${GITHUB_SHA}" \
+              --title "Buffy Blob Tweak v1" \
+              --notes "Rootless SpringBoard tweak for Dopamine / ElleKit. Long-press the middle of the status bar to open a dark blob: Buffy chat over ntfy, app shortcuts, brightness 25%, Do Not Disturb and mute. Config: /var/mobile/Library/Preferences/com.nirab.buffyblobtweak.json. Install the .deb with dpkg -i, then respring. Separate package from BuffyAsk." \
               --latest=false
           fi
           gh release upload "$TAG" "$DEB_PATH" --clobber

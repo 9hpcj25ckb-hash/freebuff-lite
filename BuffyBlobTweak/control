@@ -1,0 +1,9 @@
+Package: com.nirab.buffyblobtweak
+Name: BuffyBlob
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: Dynamic Island style blob: Buffy chat, app shortcuts and quick actions
+Maintainer: Nirab
+Author: Nirab
+Section: Tweaks
+Depends: firmware (>= 17.0), ellekit | mobilesubstrate
