@@ -161,12 +161,18 @@ jobs:
 
   buffy-ask-tweak:
     if: ${{ !startsWith(github.ref_name, 'buffy-ask-tweak-v1') }}
-    runs-on: macos-26
-    timeout-minutes: 40
+    # The arm64 macOS runner pool is heavily queued and the Intel pool starts at
+    # once, but Homebrew has no Intel bottles any more (Tier 3). So this job
+    # installs only GNU make and xz from Homebrew, uses the prebuilt Procursus
+    # ldid for x86_64, and leaves the deb tests and the release publish to the
+    # ubuntu job below (which has dpkg-deb).
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     env:
       THEOS: ${{ github.workspace }}/theos
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      LDID_VERSION: v2.1.5-procursus8
 
     steps:
       - name: Check out
@@ -175,8 +181,13 @@ jobs:
       - name: Install Theos dependencies
         run: |
           set -o pipefail
-          brew install make xz ldid dpkg 2>&1 | tee "$RUNNER_TEMP/buffy-ask-build.log"
+          brew install make xz 2>&1 | tee "$RUNNER_TEMP/buffy-ask-build.log"
           echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/bin/ldid" \
+            "https://github.com/ProcursusTeam/ldid/releases/download/${LDID_VERSION}/ldid_macosx_x86_64"
+          chmod +x "$RUNNER_TEMP/bin/ldid"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Check out Theos
         uses: actions/checkout@v4
@@ -201,16 +212,60 @@ jobs:
           cd BuffyAskTweak
           make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless 2>&1 | tee -a "$RUNNER_TEMP/buffy-ask-build.log"
 
-      - name: Package and test BuffyAsk deb
+      - name: Package BuffyAsk deb
+        id: package
         run: |
           set -euo pipefail
           echo "==> Packaging output" | tee -a "$RUNNER_TEMP/buffy-ask-build.log"
           DEB="$(find . -name 'com.nirab.buffyasktweak_*_iphoneos-arm64.deb' -not -path './.git/*' -print -quit)"
           echo "DEB=$DEB" | tee -a "$RUNNER_TEMP/buffy-ask-build.log"
           test -f "$DEB"
-          dpkg-deb -c "$DEB" | tee -a "$RUNNER_TEMP/buffy-ask-build.log"
-          python3 tools/test_ask_package.py "$DEB" 2>&1 | tee -a "$RUNNER_TEMP/buffy-ask-build.log"
           ls -lh "$DEB"
+          echo "path=$DEB" >> "$GITHUB_OUTPUT"
+
+      - name: Upload BuffyAsk deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: buffy-ask-deb
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+
+      - name: Save tweak log on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-log-buffy-ask
+          if [ ! -f "$RUNNER_TEMP/buffy-ask-build.log" ]; then echo "no build log" > "$RUNNER_TEMP/buffy-ask-build.log"; fi
+          cp "$RUNNER_TEMP/buffy-ask-build.log" buffy-ask-build.log
+          git add -f buffy-ask-build.log
+          git commit -m "buffy-ask tweak build log" || true
+          git push --force origin ci-log-buffy-ask
+
+  buffy-ask-test:
+    needs: buffy-ask-tweak
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Download BuffyAsk deb
+        uses: actions/download-artifact@v4
+        with:
+          name: buffy-ask-deb
+          path: dist
+
+      - name: Test BuffyAsk deb
+        run: |
+          set -euo pipefail
+          DEB="$(find dist -name 'com.nirab.buffyasktweak_*_iphoneos-arm64.deb' -print -quit)"
+          test -f "$DEB"
+          ls -lh "$DEB"
+          dpkg-deb -I "$DEB"
+          dpkg-deb -c "$DEB"
+          python3 tools/test_ask_package.py "$DEB"
           echo "DEB_PATH=$DEB" >> "$GITHUB_ENV"
 
       - name: Publish BuffyAsk tweak GitHub release asset
@@ -228,16 +283,3 @@ jobs:
           fi
           gh release upload "$TAG" "$DEB_PATH" --clobber
           echo "Published $(basename "$DEB_PATH") to release ${TAG}"
-
-      - name: Save tweak log on failure
-        if: failure()
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B ci-log-buffy-ask
-          if [ ! -f "$RUNNER_TEMP/buffy-ask-build.log" ]; then echo "no build log" > "$RUNNER_TEMP/buffy-ask-build.log"; fi
-          cp "$RUNNER_TEMP/buffy-ask-build.log" buffy-ask-build.log
-          git add -f buffy-ask-build.log
-          git commit -m "buffy-ask tweak build log" || true
-          git push --force origin ci-log-buffy-ask
