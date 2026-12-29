@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Tests for the BuffyAsk tweak package (0.2.2: SpringBoard tweak + settings bundle).
+"""Tests for the BuffyAsk tweak package (0.2.3: SpringBoard tweak + settings bundle).
 
 Checks the built .deb (control fields, file layout, SpringBoard-only filter,
 arm64 binaries, preference bundle plists, the PreferenceLoader entry keys that
-make Settings list the pane, embedded endpoints and keys, and the app hijack
-hook / app picker names and strings).
+make Settings list the pane, embedded endpoints and keys, the app hijack hook /
+app picker names and the compose photo picker / keyboard layout names and
+strings).
 Exit code 0 means all checks passed.
 """
 
@@ -124,7 +125,7 @@ def test_deb(deb_path):
     version = dpkg_field(deb_path, "Version")
     if match:
         check(version == match.group(1), "Version matches the deb file name", version)
-    check(version == "0.2.2", "Version is 0.2.2", version)
+    check(version == "0.2.3", "Version is 0.2.3", version)
     depends = dpkg_field(deb_path, "Depends")
     check("ellekit | mobilesubstrate" in depends,
           "Depends includes ellekit | mobilesubstrate", depends)
@@ -210,6 +211,11 @@ def test_deb(deb_path):
             b"com.apple.springboard",
             b"com.apple.Preferences",
             b"closeTapped",
+            # Above-dock full-screen hijack window (v2.3).
+            b"UIWindowLevelAlert",
+            b"UIWindowLevelNormal",
+            b"initWithWindowScene:",
+            b"makeKeyAndVisible",
         ]
         for needle in tweak_strings:
             check(needle in dylib, "tweak dylib contains " + needle.decode("ascii"))
@@ -275,6 +281,13 @@ def test_deb(deb_path):
             b"apps installed",
             b"com.apple.springboard",
             b"com.apple.Preferences",
+            # Compose photo picker and keyboard-safe layout (v2.3).
+            b"keyboardLayoutGuide",
+            b"setPreferredAssetRepresentationMode:",
+            b"registeredTypeIdentifiers",
+            b"loadDataRepresentationForTypeIdentifier:completionHandler:",
+            b"Could not load that image from Photos.",
+            b"Wait for the picked photo or video to finish loading.",
         ]
         for needle in prefs_strings:
             check(needle in prefs, "prefs binary contains " + needle.decode("ascii"))
