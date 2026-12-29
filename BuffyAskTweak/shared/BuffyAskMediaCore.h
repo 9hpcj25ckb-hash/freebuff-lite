@@ -9,7 +9,12 @@
 
 #include <ctype.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
+
+// At most this many images/videos can be picked in one picker session and
+// attached to one issue (v2.4).
+#define BAMEDIA_MAX_ITEMS 50
 
 // Image formats that are uploaded as they are. Other formats (HEIC and so on)
 // are converted to JPEG first.
@@ -190,6 +195,112 @@ static inline int BAMediaSafeUploadName(const char *filename, const char *mimeTy
     }
     if (len + 1 > outSize) return 0;
     memcpy(out, safe, len + 1);
+    return 1;
+}
+
+// ---- Multi-item compose (v2.4) ----------------------------------------------
+
+// Clamps a requested item count to 0...BAMEDIA_MAX_ITEMS.
+static inline int BAMediaClampItemCount(int count) {
+    if (count < 0) return 0;
+    if (count > BAMEDIA_MAX_ITEMS) return BAMEDIA_MAX_ITEMS;
+    return count;
+}
+
+// Count text shown with the picked list: "No media picked.", "1 item picked.",
+// "3 items picked.". Returns 1 on success, 0 when out is too small.
+static inline int BAMediaPickedSummary(int count, char *out, size_t outSize) {
+    int written;
+    if (out == NULL || outSize == 0) return 0;
+    out[0] = '\0';
+    if (count < 0) count = 0;
+    if (count > BAMEDIA_MAX_ITEMS) count = BAMEDIA_MAX_ITEMS;
+    if (count == 0) written = snprintf(out, outSize, "No media picked.");
+    else if (count == 1) written = snprintf(out, outSize, "1 item picked.");
+    else written = snprintf(out, outSize, "%d items picked.", count);
+    if (written < 0 || (size_t)written >= outSize) {
+        out[0] = '\0';
+        return 0;
+    }
+    return 1;
+}
+
+// 1 when an issue must be created after the upload step: there is text, or at
+// least one media link was uploaded. With no text and no uploaded link (all
+// items failed), no empty issue is sent.
+static inline int BAMediaShouldCreateIssue(int hasText, int uploadedCount) {
+    return (hasText || uploadedCount > 0) ? 1 : 0;
+}
+
+// Copies in to out as one clean line: control characters and runs of spaces
+// become a single space, both ends are trimmed, and at most maxChars
+// characters are kept ("..." is added when the text was cut). Returns 1 on
+// success, 0 when out is too small.
+static inline int BAMediaFlattenLine(const char *in, char *out, size_t outSize, size_t maxChars) {
+    char tmp[512];
+    size_t len = 0;
+    size_t need;
+    int pendingSpace = 0;
+    int truncated = 0;
+    const unsigned char *p = (const unsigned char *)in;
+    if (out == NULL || outSize == 0) return 0;
+    out[0] = '\0';
+    if (in == NULL) return 0;
+    if (maxChars == 0 || maxChars > sizeof(tmp) - 4) maxChars = sizeof(tmp) - 4;
+    while (*p != 0) {
+        unsigned char c = *p++;
+        if (c <= 0x20 || c == 0x7F) {
+            pendingSpace = (len > 0);
+            continue;
+        }
+        if (pendingSpace && len + 2 < sizeof(tmp)) tmp[len++] = ' ';
+        pendingSpace = 0;
+        if (len + 1 < sizeof(tmp)) tmp[len++] = (char)c;
+    }
+    tmp[len] = '\0';
+    if (len > maxChars) {
+        len = maxChars;
+        truncated = 1;
+    }
+    while (len > 0 && tmp[len - 1] == ' ') len--;
+    need = len + (truncated ? 3 : 0) + 1;
+    if (need > outSize) return 0;
+    memcpy(out, tmp, len);
+    if (truncated) {
+        memcpy(out + len, "...", 3);
+        len += 3;
+    }
+    out[len] = '\0';
+    return 1;
+}
+
+#define BAMEDIA_FAILURE_PREFIX "media failed: "
+#define BAMEDIA_FAILURE_REASON_MAX 160
+
+// Issue body line for an item that was not attached:
+// "media failed: <name>: <reason>" ("media failed: <name>" when there is no
+// reason). The name and reason are flattened to one line and cut to 80/160
+// characters. Returns 1 on success, 0 when out is too small.
+static inline int BAMediaFailureLine(const char *name, const char *reason, char *out, size_t outSize) {
+    char cleanName[128];
+    char cleanReason[256];
+    const char *useName = "item";
+    int haveReason = 0;
+    int written;
+    if (out == NULL || outSize == 0) return 0;
+    out[0] = '\0';
+    if (name != NULL && BAMediaFlattenLine(name, cleanName, sizeof(cleanName), 80) && cleanName[0] != '\0') {
+        useName = cleanName;
+    }
+    if (reason != NULL && BAMediaFlattenLine(reason, cleanReason, sizeof(cleanReason), BAMEDIA_FAILURE_REASON_MAX) && cleanReason[0] != '\0') {
+        haveReason = 1;
+    }
+    if (haveReason) written = snprintf(out, outSize, BAMEDIA_FAILURE_PREFIX "%s: %s", useName, cleanReason);
+    else written = snprintf(out, outSize, BAMEDIA_FAILURE_PREFIX "%s", useName);
+    if (written < 0 || (size_t)written >= outSize) {
+        out[0] = '\0';
+        return 0;
+    }
     return 1;
 }
 
