@@ -16,6 +16,8 @@
 #define BA_PREF_GITHUB_REPO      @"githubRepo"
 #define BA_PREF_PROMPT_TOPIC     @"ntfyPromptTopic"
 #define BA_PREF_SHOW_REPLY_BOX   @"showReplyBox"
+#define BA_PREF_HIJACK_ENABLED   @"hijackEnabled"
+#define BA_PREF_HIJACKED_APPS    @"hijackedBundleIDs"
 
 // Media host limits (bytes).
 #define BA_LITTERBOX_MAX_BYTES   (1024ULL * 1024ULL * 1024ULL)   // 1 GB, 72h expiry
