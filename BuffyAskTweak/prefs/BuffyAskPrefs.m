@@ -2,23 +2,122 @@
 // Settings > BuffyAsk (PreferenceLoader bundle, rootless).
 // One page with custom UIKit views: compose screen (text + image/video picker +
 // Send), GitHub token/owner/repo with "Test connection", ntfy prompt topic,
-// the "type your own reply" switch, and a Save button.
+// the "type your own reply" switch, app hijack (master switch + app picker),
+// and a Save button.
 // Settings are stored in NSUserDefaults suite com.nirab.buffyasktweak, which the
 // SpringBoard tweak reads.
+//
+// The same controller is also shown by the SpringBoard tweak when a hijacked
+// app is opened (see BuffyAskHijack.inc), so nothing here may assume it runs
+// inside the Settings app.
 
 #import <UIKit/UIKit.h>
 #import <PhotosUI/PhotosUI.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#import <dlfcn.h>
+#import "../shared/BuffyAskHijackCore.h"
 #import "BuffyAskNet.h"
 
 // Preferences.framework's list controller. Only UIViewController behavior is used.
 @interface PSListController : UIViewController
 @end
 
-@interface BuffyAskPrefsListController : PSListController <PHPickerViewControllerDelegate, UITextViewDelegate>
+// Private Launch Services classes. Reached through NSClassFromString so the
+// bundle has no link-time dependency on MobileCoreServices.
+@interface LSApplicationProxy : NSObject
+- (NSString *)bundleIdentifier;
+- (NSString *)localizedName;
+- (NSString *)applicationType;
+- (NSArray *)appTags;
+@end
+
+@interface LSApplicationWorkspace : NSObject
++ (instancetype)defaultWorkspace;
+- (NSArray *)allInstalledApplications;
+- (NSArray *)allApplications;
+@end
+
+// Private UIKit app icon lookup. Guarded with respondsToSelector at runtime.
+@interface UIImage (BuffyAskApplicationIcon)
++ (UIImage *)_applicationIconImageForBundleIdentifier:(NSString *)bundleIdentifier format:(int)format scale:(CGFloat)scale;
+@end
+
+@interface BuffyAskAppItem : NSObject
+@property (nonatomic, copy) NSString *bundleID;
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, assign) BOOL protectedBundle;
+@property (nonatomic, weak) UISwitch *toggle;
+@end
+
+@implementation BuffyAskAppItem
+@end
+
+@interface BuffyAskAppSwitch : UISwitch
+@property (nonatomic, copy) NSString *bundleID;
+@end
+
+@implementation BuffyAskAppSwitch
+@end
+
+@interface BuffyAskPrefsListController : PSListController <PHPickerViewControllerDelegate, UITextViewDelegate, UITextFieldDelegate>
 @end
 
 static NSString *BATrimmed(NSString *text) {
     return [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+// LSApplicationWorkspace lives in MobileCoreServices. It is normally already
+// loaded in Settings.
+static void BAEnsureAppListFrameworkLoaded(void) {
+    if (NSClassFromString(@"LSApplicationWorkspace") != nil) return;
+    NSArray<NSString *> *paths = @[
+        @"/System/Library/PrivateFrameworks/MobileCoreServices.framework/MobileCoreServices",
+        @"/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices",
+        @"/var/jb/System/Library/PrivateFrameworks/MobileCoreServices.framework/MobileCoreServices",
+    ];
+    for (NSString *path in paths) {
+        if (NSClassFromString(@"LSApplicationWorkspace") != nil) break;
+        dlopen(path.UTF8String, RTLD_NOW | RTLD_GLOBAL);
+    }
+}
+
+// Rounded tile with the first letter, used when the system icon is missing.
+static UIImage *BAPlaceholderAppIcon(NSString *name) {
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+    format.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(32.0, 32.0) format:format];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.0, 0.0, 32.0, 32.0) cornerRadius:7.0];
+        [[UIColor tertiarySystemFillColor] setFill];
+        [path fill];
+        NSString *letter = @"?";
+        if (name.length > 0) {
+            NSRange first = [name rangeOfComposedCharacterSequenceAtIndex:0];
+            letter = [[name substringWithRange:first] uppercaseString];
+        }
+        NSDictionary<NSAttributedStringKey, id> *attrs = @{
+            NSFontAttributeName: [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold],
+            NSForegroundColorAttributeName: [UIColor secondaryLabelColor],
+        };
+        CGSize size = [letter sizeWithAttributes:attrs];
+        [letter drawAtPoint:CGPointMake((32.0 - size.width) / 2.0, (32.0 - size.height) / 2.0) withAttributes:attrs];
+    }];
+}
+
+// Real app icon through UIKit's private lookup; placeholder if it is missing.
+static UIImage *BAApplicationIcon(NSString *bundleID, NSString *name) {
+    UIImage *icon = nil;
+    @try {
+        SEL selector = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
+        if (bundleID.length > 0 && [UIImage respondsToSelector:selector]) {
+            icon = [UIImage _applicationIconImageForBundleIdentifier:bundleID format:10 scale:UIScreen.mainScreen.scale];
+        }
+    } @catch (NSException *exception) {
+        icon = nil;
+    }
+    if (icon == nil) icon = BAPlaceholderAppIcon(name);
+    return icon;
 }
 
 @implementation BuffyAskPrefsListController {
@@ -44,6 +143,17 @@ static NSString *BATrimmed(NSString *text) {
     UIButton *_saveButton;
     UILabel *_saveStatusLabel;
 
+    UISwitch *_hijackSwitch;
+    UITextField *_appSearchField;
+    UIStackView *_appListStack;
+    UILabel *_appListStatusLabel;
+    NSMutableArray<BuffyAskAppItem *> *_allApps;
+    NSMutableArray<BuffyAskAppItem *> *_filteredApps;
+    NSMutableSet<NSString *> *_hijackedIDs;
+    NSMutableDictionary<NSString *, UIImage *> *_appIconCache;
+    BOOL _appsLoaded;
+    BOOL _appsLoading;
+
     NSUserDefaults *_defaults;
     NSURL *_mediaFileURL;
     NSString *_mediaFilename;
@@ -60,9 +170,12 @@ static NSString *BATrimmed(NSString *text) {
     self.title = @"BuffyAsk";
     self.view.backgroundColor = [UIColor systemGroupedBackgroundColor];
     _defaults = [[NSUserDefaults alloc] initWithSuiteName:BA_DEFAULTS_SUITE];
+    _hijackedIDs = [NSMutableSet set];
+    _appIconCache = [NSMutableDictionary dictionary];
     [self buildInterface];
     [self loadSettings];
     [self refreshComposeControls];
+    [self loadInstalledApps];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(keyboardWillChange:)
@@ -285,6 +398,41 @@ static NSString *BATrimmed(NSString *text) {
     [stack addArrangedSubview:switchRow];
     [stack addArrangedSubview:[self hintLabel:@"This is the default. A prompt JSON with \"input\": true always shows the reply box, and \"input\": false hides it."]];
 
+    // ---- App hijack ----
+    [stack addArrangedSubview:[self headerLabel:@"App hijack"]];
+    [stack addArrangedSubview:[self hintLabel:@"When this is on, opening a chosen app shows this BuffyAsk screen instead of the app. Apps you do not choose open as usual."]];
+
+    _hijackSwitch = [[UISwitch alloc] init];
+    [_hijackSwitch addTarget:self action:@selector(hijackMasterChanged:) forControlEvents:UIControlEventValueChanged];
+    [_hijackSwitch setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_hijackSwitch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UILabel *hijackSwitchLabel = [self fieldLabel:@"Turn on app hijack"];
+    UIStackView *hijackSwitchRow = [[UIStackView alloc] initWithArrangedSubviews:@[ hijackSwitchLabel, _hijackSwitch ]];
+    hijackSwitchRow.axis = UILayoutConstraintAxisHorizontal;
+    hijackSwitchRow.alignment = UIStackViewAlignmentCenter;
+    hijackSwitchRow.spacing = 12.0;
+    [stack addArrangedSubview:hijackSwitchRow];
+    [stack addArrangedSubview:[self hintLabel:@"SpringBoard and Settings (this app) are protected and cannot be picked. The Done button closes the hijack menu. If the menu cannot load, the app opens normally."]];
+
+    [stack addArrangedSubview:[self headerLabel:@"Apps"]];
+    _appListStatusLabel = [self hintLabel:@"Loading installed apps..."];
+    [stack addArrangedSubview:_appListStatusLabel];
+
+    _appSearchField = [self textFieldWithPlaceholder:@"Search apps" secure:NO];
+    _appSearchField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    _appSearchField.autocorrectionType = UITextAutocorrectionTypeNo;
+    _appSearchField.spellCheckingType = UITextSpellCheckingTypeNo;
+    _appSearchField.clearButtonMode = UITextFieldViewModeAlways;
+    _appSearchField.returnKeyType = UIReturnKeyDone;
+    _appSearchField.delegate = self;
+    [_appSearchField addTarget:self action:@selector(appSearchChanged:) forControlEvents:UIControlEventEditingChanged];
+    [stack addArrangedSubview:_appSearchField];
+
+    _appListStack = [[UIStackView alloc] init];
+    _appListStack.axis = UILayoutConstraintAxisVertical;
+    _appListStack.spacing = 6.0;
+    [stack addArrangedSubview:_appListStack];
+
     _saveButton = [self buttonWithTitle:@"Save settings" primary:NO action:@selector(saveTapped)];
     [stack addArrangedSubview:_saveButton];
     _saveStatusLabel = [self statusLabel];
@@ -305,6 +453,18 @@ static NSString *BATrimmed(NSString *text) {
     _topicField.text = topic.length > 0 ? topic : BA_DEFAULT_PROMPT_TOPIC;
     id stored = [_defaults objectForKey:BA_PREF_SHOW_REPLY_BOX];
     _replySwitch.on = [stored isKindOfClass:[NSNumber class]] ? [(NSNumber *)stored boolValue] : YES;
+    id hijackStored = [_defaults objectForKey:BA_PREF_HIJACK_ENABLED];
+    _hijackSwitch.on = [hijackStored isKindOfClass:[NSNumber class]] ? [(NSNumber *)hijackStored boolValue] : NO;
+    [_hijackedIDs removeAllObjects];
+    id storedApps = [_defaults objectForKey:BA_PREF_HIJACKED_APPS];
+    if ([storedApps isKindOfClass:[NSArray class]]) {
+        for (id item in (NSArray *)storedApps) {
+            if ([item isKindOfClass:[NSString class]] && [(NSString *)item length] > 0) {
+                [_hijackedIDs addObject:item];
+            }
+        }
+    }
+    [self updateHijackSwitchStates];
 }
 
 - (void)saveSettings {
@@ -325,7 +485,7 @@ static NSString *BATrimmed(NSString *text) {
     [_defaults setObject:repo forKey:BA_PREF_GITHUB_REPO];
     [_defaults setObject:topic forKey:BA_PREF_PROMPT_TOPIC];
     [_defaults setBool:_replySwitch.isOn forKey:BA_PREF_SHOW_REPLY_BOX];
-    [_defaults synchronize];
+    [self persistHijackSettings];
 }
 
 - (void)saveTapped {
@@ -344,6 +504,252 @@ static NSString *BATrimmed(NSString *text) {
     CGFloat overlap = MAX(0.0, CGRectGetMaxY(self.view.bounds) - CGRectGetMinY(inView));
     _scrollView.contentInset = UIEdgeInsetsMake(0.0, 0.0, overlap, 0.0);
     _scrollView.scrollIndicatorInsets = _scrollView.contentInset;
+}
+
+#pragma mark - App hijack settings and app picker
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    [textField resignFirstResponder];
+    return YES;
+}
+
+- (void)persistHijackSettings {
+    if (!_defaults) _defaults = [[NSUserDefaults alloc] initWithSuiteName:BA_DEFAULTS_SUITE];
+    [_defaults setBool:_hijackSwitch.isOn forKey:BA_PREF_HIJACK_ENABLED];
+    NSArray<NSString *> *sorted = [[_hijackedIDs allObjects] sortedArrayUsingSelector:@selector(compare:)];
+    [_defaults setObject:sorted ?: @[] forKey:BA_PREF_HIJACKED_APPS];
+    [_defaults synchronize];
+}
+
+- (void)updateHijackSwitchStates {
+    BOOL master = _hijackSwitch.isOn;
+    for (BuffyAskAppItem *item in _allApps) {
+        UISwitch *toggle = item.toggle;
+        if (toggle == nil) continue;
+        toggle.on = [_hijackedIDs containsObject:item.bundleID];
+        toggle.enabled = master;
+        toggle.alpha = master ? 1.0 : 0.45;
+    }
+}
+
+- (void)hijackMasterChanged:(UISwitch *)sender {
+    [self updateHijackSwitchStates];
+    [self persistHijackSettings];
+}
+
+- (void)appSwitchChanged:(BuffyAskAppSwitch *)sender {
+    NSString *bundleID = sender.bundleID;
+    if (bundleID.length == 0) return;
+    if (BAHijackIsProtectedBundle(bundleID.UTF8String)) {
+        sender.on = NO;
+        [self updateHijackSwitchStates];
+        return;
+    }
+    if (sender.isOn) {
+        [_hijackedIDs addObject:bundleID];
+    } else {
+        [_hijackedIDs removeObject:bundleID];
+    }
+    [self persistHijackSettings];
+}
+
+- (void)appSearchChanged:(UITextField *)sender {
+    [self reloadAppRows];
+}
+
+- (void)loadInstalledApps {
+    if (_appsLoading) return;
+    _appsLoading = YES;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSArray<BuffyAskAppItem *> *items = [BuffyAskPrefsListController fetchInstalledApps];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            BuffyAskPrefsListController *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            strongSelf->_appsLoading = NO;
+            strongSelf->_appsLoaded = YES;
+            strongSelf->_allApps = [items mutableCopy];
+            [strongSelf updateHijackSwitchStates];
+            [strongSelf reloadAppRows];
+        });
+    });
+}
+
+// Reads every installed app (App Store and system) from Launch Services.
++ (NSArray<BuffyAskAppItem *> *)fetchInstalledApps {
+    NSMutableArray<BuffyAskAppItem *> *items = [NSMutableArray array];
+    @try {
+        Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+        if (workspaceClass == nil) {
+            BAEnsureAppListFrameworkLoaded();
+            workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+        }
+        if (workspaceClass == nil) return items;
+        id workspace = ((id (*)(id, SEL))objc_msgSend)((id)workspaceClass, @selector(defaultWorkspace));
+        if (workspace == nil) return items;
+        NSArray *proxies = nil;
+        if ([workspace respondsToSelector:@selector(allInstalledApplications)]) {
+            proxies = ((NSArray *(*)(id, SEL))objc_msgSend)(workspace, @selector(allInstalledApplications));
+        } else if ([workspace respondsToSelector:@selector(allApplications)]) {
+            proxies = ((NSArray *(*)(id, SEL))objc_msgSend)(workspace, @selector(allApplications));
+        }
+        if (![proxies isKindOfClass:[NSArray class]]) return items;
+
+        for (id object in proxies) {
+            @autoreleasepool {
+                @try {
+                    LSApplicationProxy *proxy = (LSApplicationProxy *)object;
+                    NSString *bundleID = [proxy respondsToSelector:@selector(bundleIdentifier)] ? [proxy bundleIdentifier] : nil;
+                    if (![bundleID isKindOfClass:[NSString class]]) continue;
+                    NSString *applicationType = [proxy respondsToSelector:@selector(applicationType)] ? [proxy applicationType] : nil;
+                    if (![applicationType isKindOfClass:[NSString class]]) applicationType = nil;
+                    NSArray *tags = [proxy respondsToSelector:@selector(appTags)] ? [proxy appTags] : nil;
+                    int hasHiddenTag = ([tags isKindOfClass:[NSArray class]] && [tags containsObject:@"hidden"]) ? 1 : 0;
+                    if (!BAHijackShouldListApp(bundleID.UTF8String, applicationType.UTF8String, hasHiddenTag)) continue;
+
+                    NSString *name = nil;
+                    if ([proxy respondsToSelector:@selector(localizedName)]) {
+                        id value = [proxy localizedName];
+                        if ([value isKindOfClass:[NSString class]] && [(NSString *)value length] > 0) name = (NSString *)value;
+                    }
+                    if (name.length == 0) name = bundleID;
+
+                    BuffyAskAppItem *item = [[BuffyAskAppItem alloc] init];
+                    item.bundleID = bundleID;
+                    item.name = name;
+                    item.protectedBundle = BAHijackIsProtectedBundle(bundleID.UTF8String) ? YES : NO;
+                    [items addObject:item];
+                } @catch (NSException *exception) {
+                    // Skip a proxy that throws and keep the rest of the list.
+                }
+            }
+        }
+    } @catch (NSException *exception) {
+        // Return what was collected so far.
+    }
+    [items sortUsingComparator:^NSComparisonResult(BuffyAskAppItem *a, BuffyAskAppItem *b) {
+        NSComparisonResult result = [a.name localizedCaseInsensitiveCompare:b.name];
+        if (result != NSOrderedSame) return result;
+        return [a.bundleID localizedCaseInsensitiveCompare:b.bundleID];
+    }];
+    return [items copy];
+}
+
+- (void)reloadAppRows {
+    for (UIView *view in [_appListStack.arrangedSubviews copy]) {
+        [_appListStack removeArrangedSubview:view];
+        [view removeFromSuperview];
+    }
+    if (!_appsLoaded) {
+        _appListStatusLabel.text = @"Loading installed apps...";
+        return;
+    }
+    NSString *query = BATrimmed(_appSearchField.text ?: @"");
+    NSMutableArray<BuffyAskAppItem *> *filtered = [NSMutableArray array];
+    for (BuffyAskAppItem *item in _allApps) {
+        if (query.length == 0
+            || [item.name rangeOfString:query options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location != NSNotFound
+            || [item.bundleID rangeOfString:query options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            [filtered addObject:item];
+        }
+    }
+    _filteredApps = filtered;
+    if (_allApps.count == 0) {
+        _appListStatusLabel.text = @"No installed apps found.";
+        return;
+    }
+    if (filtered.count == 0) {
+        _appListStatusLabel.text = [NSString stringWithFormat:@"No apps match \"%@\".", query];
+        return;
+    }
+    _appListStatusLabel.text = [NSString stringWithFormat:@"%lu apps installed. Use the switch next to an app to choose it.", (unsigned long)_allApps.count];
+    for (BuffyAskAppItem *item in filtered) {
+        UIView *row = [self rowForAppItem:item];
+        if (row != nil) [_appListStack addArrangedSubview:row];
+    }
+}
+
+- (UIView *)rowForAppItem:(BuffyAskAppItem *)item {
+    UIView *row = [[UIView alloc] init];
+    row.backgroundColor = [UIColor secondarySystemBackgroundColor];
+    row.layer.cornerRadius = 10.0;
+    row.layoutMargins = UIEdgeInsetsMake(8.0, 10.0, 8.0, 10.0);
+
+    UIImage *icon = _appIconCache[item.bundleID];
+    if (icon == nil) {
+        icon = BAApplicationIcon(item.bundleID, item.name);
+        if (icon != nil) _appIconCache[item.bundleID] = icon;
+    }
+    UIImageView *iconView = [[UIImageView alloc] initWithImage:icon];
+    iconView.contentMode = UIViewContentModeScaleAspectFit;
+    iconView.layer.cornerRadius = 7.0;
+    iconView.layer.masksToBounds = YES;
+    iconView.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [iconView.widthAnchor constraintEqualToConstant:32.0],
+        [iconView.heightAnchor constraintEqualToConstant:32.0],
+    ]];
+
+    UILabel *nameLabel = [[UILabel alloc] init];
+    nameLabel.text = item.name;
+    nameLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    nameLabel.textColor = [UIColor labelColor];
+    nameLabel.numberOfLines = 1;
+    nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    [nameLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+    UILabel *idLabel = [[UILabel alloc] init];
+    idLabel.text = item.bundleID;
+    idLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption2];
+    idLabel.textColor = [UIColor secondaryLabelColor];
+    idLabel.numberOfLines = 1;
+    idLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    [idLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+    UIStackView *textStack = [[UIStackView alloc] initWithArrangedSubviews:@[ nameLabel, idLabel ]];
+    textStack.axis = UILayoutConstraintAxisVertical;
+    textStack.spacing = 2.0;
+    textStack.alignment = UIStackViewAlignmentLeading;
+    [textStack setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [textStack setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+    UIView *trailing = nil;
+    if (item.protectedBundle) {
+        UILabel *protectedLabel = [[UILabel alloc] init];
+        protectedLabel.text = @"Protected";
+        protectedLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        protectedLabel.textColor = [UIColor secondaryLabelColor];
+        protectedLabel.textAlignment = NSTextAlignmentRight;
+        [protectedLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [protectedLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        item.toggle = nil;
+        trailing = protectedLabel;
+    } else {
+        BuffyAskAppSwitch *toggle = [[BuffyAskAppSwitch alloc] init];
+        toggle.bundleID = item.bundleID;
+        toggle.on = [_hijackedIDs containsObject:item.bundleID];
+        toggle.enabled = _hijackSwitch.isOn;
+        toggle.alpha = _hijackSwitch.isOn ? 1.0 : 0.45;
+        [toggle addTarget:self action:@selector(appSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+        [toggle setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [toggle setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        item.toggle = toggle;
+        trailing = toggle;
+    }
+
+    UIStackView *rowStack = [[UIStackView alloc] initWithArrangedSubviews:@[ iconView, textStack, trailing ]];
+    rowStack.axis = UILayoutConstraintAxisHorizontal;
+    rowStack.alignment = UIStackViewAlignmentCenter;
+    rowStack.spacing = 10.0;
+    rowStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [row addSubview:rowStack];
+    [NSLayoutConstraint activateConstraints:@[
+        [rowStack.topAnchor constraintEqualToAnchor:row.layoutMarginsGuide.topAnchor],
+        [rowStack.bottomAnchor constraintEqualToAnchor:row.layoutMarginsGuide.bottomAnchor],
+        [rowStack.leadingAnchor constraintEqualToAnchor:row.layoutMarginsGuide.leadingAnchor],
+        [rowStack.trailingAnchor constraintEqualToAnchor:row.layoutMarginsGuide.trailingAnchor],
+    ]];
+    return row;
 }
 
 #pragma mark - Compose state
@@ -505,7 +911,8 @@ static NSString *BATrimmed(NSString *text) {
     }
     if (size > BA_LITTERBOX_MAX_BYTES) {
         [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
-        NSString *msg = [NSString stringWithFormat:@"Video is %.1f MB. The upload limit is 1 GB, so this video was not picked.", (double)size / (1024.0 * 1024.0)];
+        double limMB = (double)BA_LITTERBOX_MAX_BYTES / (1024.0 * 1024.0);
+        NSString *msg = [NSString stringWithFormat:@"Video is %.1f MB. The upload limit is %.0f MB, so this video was not picked.", (double)size / (1024.0 * 1024.0), limMB];
         [self setStatusLabel:_composeStatusLabel text:msg error:YES];
         return;
     }
