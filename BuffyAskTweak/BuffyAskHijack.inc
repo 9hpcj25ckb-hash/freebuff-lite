@@ -9,6 +9,9 @@
 // home screen. If anything fails, the launch is not cancelled and the app
 // opens normally.
 //
+// The window sits at UIWindowLevelAlert + 1, above the iPad dock, the status
+// bar and alerts, so the dock can never draw over the menu or take its taps.
+//
 // Settings come from the shared NSUserDefaults suite com.nirab.buffyasktweak:
 //   hijackEnabled (BOOL), hijackedBundleIDs (NSArray<NSString *>).
 
@@ -171,11 +174,18 @@ static UIWindow *BAHijackCreateWindow(void) {
     if (windowScene != nil) {
         window = [[UIWindow alloc] initWithWindowScene:windowScene];
         window.frame = windowScene.coordinateSpace.bounds;
+        if (CGRectIsEmpty(window.frame)) window.frame = UIScreen.mainScreen.bounds;
     } else {
         window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     }
-    window.windowLevel = UIWindowLevelNormal + 1.0;
+    // Above the iPad dock, the status bar and alerts: the dock lives in a
+    // SpringBoard window below alert level, so at alert level + 1 it can no
+    // longer draw over the menu, cover the Done button or take its touches.
+    window.windowLevel = MAX(BAHIJACK_WINDOW_LEVEL, UIWindowLevelAlert + 1.0);
+    // Full screen, opaque and independent of the home screen's appearance.
     window.backgroundColor = [UIColor systemBackgroundColor];
+    window.opaque = YES;
+    window.clipsToBounds = YES;
     return window;
 }
 
@@ -193,15 +203,16 @@ static void BAHijackCloseMenu(void) {
     [window endEditing:YES];
     window.hidden = YES;
     window.rootViewController = nil;
-    // Give the key window back to SpringBoard's own window (the home screen).
-    // Walk the window scenes instead of the deprecated UIApplication.windows.
+    // Give the key window back to SpringBoard's own home screen window. Walk
+    // the window scenes instead of the deprecated UIApplication.windows and
+    // pick the top window at normal level, never a higher overlay.
     UIWindow *fallback = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:[UIWindowScene class]]) continue;
         UIWindowScene *windowScene = (UIWindowScene *)scene;
         for (UIWindow *candidate in windowScene.windows) {
             if (candidate == window || candidate.hidden) continue;
-            if (candidate.windowLevel > UIWindowLevelNormal + 1.0) continue;
+            if (candidate.windowLevel > UIWindowLevelNormal) continue;
             if (fallback == nil || candidate.windowLevel > fallback.windowLevel) fallback = candidate;
         }
     }
@@ -229,6 +240,9 @@ static BOOL BAHijackPresentMenu(void) {
                     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:controller];
                     nav.navigationBarHidden = NO;
                     nav.modalPresentationStyle = UIModalPresentationFullScreen;
+                    nav.view.backgroundColor = [UIColor systemBackgroundColor];
+                    nav.view.frame = window.bounds;
+                    nav.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
                     UIBarButtonItem *done = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
                                                                                            target:[BuffyAskHijackPresenter shared]
                                                                                            action:@selector(closeTapped)];
