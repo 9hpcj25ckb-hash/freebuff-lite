@@ -1,8 +1,8 @@
 Package: com.nirab.buffyasktweak
 Name: BuffyAsk
-Version: 0.2.1
+Version: 0.2.2
 Architecture: iphoneos-arm64
-Description: Two-way Buffy chat: popup with typed replies, compose screen, media and GitHub wake-up
+Description: Two-way Buffy chat: popup with typed replies, compose screen, media, GitHub wake-up and app hijack with app picker
 Maintainer: Nirab
 Author: Nirab
 Section: Tweaks
