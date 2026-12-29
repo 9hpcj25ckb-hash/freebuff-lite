@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Tests for the BuffyAsk tweak package (0.2.3: SpringBoard tweak + settings bundle).
+"""Tests for the BuffyAsk tweak package (0.2.4: SpringBoard tweak + settings bundle).
 
 Checks the built .deb (control fields, file layout, SpringBoard-only filter,
 arm64 binaries, preference bundle plists, the PreferenceLoader entry keys that
 make Settings list the pane, embedded endpoints and keys, the app hijack hook /
-app picker names and the compose photo picker / keyboard layout names and
+app picker names, the compose photo picker / keyboard layout names and strings,
+the v2.4 windowed menu / open-request guard names and the multi-image compose
 strings).
 Exit code 0 means all checks passed.
 """
@@ -125,7 +126,7 @@ def test_deb(deb_path):
     version = dpkg_field(deb_path, "Version")
     if match:
         check(version == match.group(1), "Version matches the deb file name", version)
-    check(version == "0.2.3", "Version is 0.2.3", version)
+    check(version == "0.2.4", "Version is 0.2.4", version)
     depends = dpkg_field(deb_path, "Depends")
     check("ellekit | mobilesubstrate" in depends,
           "Depends includes ellekit | mobilesubstrate", depends)
@@ -216,6 +217,17 @@ def test_deb(deb_path):
             b"UIWindowLevelNormal",
             b"initWithWindowScene:",
             b"makeKeyAndVisible",
+            # Windowed hijack menu and open-request guard (v2.4).
+            b"SBMainWorkspace",
+            b"_handleOpenApplicationRequest:options:activationSettings:origin:withResult:",
+            b"com.besiktasliseba.macstatusbar",
+            b"windowEngine",
+            b"MSBDKeyPilotHomeEnvironmentV1",
+            b"MacStatusBarCore.dylib",
+            b"BuffyAskHijackWindowRootController",
+            b"titleBarPanned:",
+            b"stagemanager",
+            b"xmark.circle.fill",
         ]
         for needle in tweak_strings:
             check(needle in dylib, "tweak dylib contains " + needle.decode("ascii"))
@@ -258,7 +270,7 @@ def test_deb(deb_path):
             b"com.nirab.buffyasktweak",
             b"Test connection",
             b"Send to Buffy",
-            b"Pick image or video from Photos",
+            b"Pick up to 50 images or videos from Photos",
             b"Message Buffy",
             b"public.image",
             b"public.movie",
@@ -287,7 +299,18 @@ def test_deb(deb_path):
             b"registeredTypeIdentifiers",
             b"loadDataRepresentationForTypeIdentifier:completionHandler:",
             b"Could not load that image from Photos.",
-            b"Wait for the picked photo or video to finish loading.",
+            b"Wait for the picked photos or videos to finish loading.",
+            # Multi-image compose (v2.4).
+            b"up to 50 images or videos at once",
+            b"No media picked.",
+            b"item picked.",
+            b"items picked.",
+            b"Remove",
+            b"media failed: ",
+            b"Uploading item ",
+            b"Tap Send to try the issue again.",
+            b"could not be loaded and will be listed in the issue.",
+            b"item %lu",
         ]
         for needle in prefs_strings:
             check(needle in prefs, "prefs binary contains " + needle.decode("ascii"))
