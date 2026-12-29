@@ -17,14 +17,14 @@
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.3</string>
+	<string>0.2.4</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleVersion</key>
-	<string>0.2.3</string>
+	<string>0.2.4</string>
 	<key>NSPrincipalClass</key>
 	<string>BuffyAskPrefsListController</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>BuffyAsk lets you pick an image or video to send to Buffy. It only reads the item you pick.</string>
+	<string>BuffyAsk lets you pick up to 50 images or videos to send to Buffy. It only reads the items you pick.</string>
 </dict>
 </plist>
