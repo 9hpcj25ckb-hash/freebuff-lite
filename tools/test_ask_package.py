@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Tests for the BuffyAsk tweak package (0.2.1: SpringBoard tweak + settings bundle).
+"""Tests for the BuffyAsk tweak package (0.2.2: SpringBoard tweak + settings bundle).
 
 Checks the built .deb (control fields, file layout, SpringBoard-only filter,
 arm64 binaries, preference bundle plists, the PreferenceLoader entry keys that
-make Settings list the pane, embedded endpoints and keys).
+make Settings list the pane, embedded endpoints and keys, and the app hijack
+hook / app picker names and strings).
 Exit code 0 means all checks passed.
 """
 
@@ -123,7 +124,7 @@ def test_deb(deb_path):
     version = dpkg_field(deb_path, "Version")
     if match:
         check(version == match.group(1), "Version matches the deb file name", version)
-    check(version == "0.2.1", "Version is 0.2.1", version)
+    check(version == "0.2.2", "Version is 0.2.2", version)
     depends = dpkg_field(deb_path, "Depends")
     check("ellekit | mobilesubstrate" in depends,
           "Depends includes ellekit | mobilesubstrate", depends)
@@ -191,6 +192,24 @@ def test_deb(deb_path):
             b"showReplyBox",
             b"input",
             b"com.nirab.buffyasktweak",
+            # App hijack (v2.2).
+            b"hijackEnabled",
+            b"hijackedBundleIDs",
+            b"SBUIController",
+            b"activateApplication:fromIcon:location:activationSettings:actions:",
+            b"SBApplication",
+            b"icon:launchFromLocation:context:",
+            b"launchFromIcon:location:context:",
+            b"SpringBoard",
+            b"launchApplicationWithIdentifier:suspended:",
+            b"BuffyAskPrefsListController",
+            b"BuffyAskPrefs.bundle",
+            b"/var/jb/Library/PreferenceBundles/BuffyAskPrefs.bundle",
+            b"PSListController",
+            b"Preferences.framework",
+            b"com.apple.springboard",
+            b"com.apple.Preferences",
+            b"closeTapped",
         ]
         for needle in tweak_strings:
             check(needle in dylib, "tweak dylib contains " + needle.decode("ascii"))
@@ -237,6 +256,25 @@ def test_deb(deb_path):
             b"Message Buffy",
             b"public.image",
             b"public.movie",
+            # App hijack switch and app picker (v2.2).
+            b"hijackEnabled",
+            b"hijackedBundleIDs",
+            b"App hijack",
+            b"Turn on app hijack",
+            b"Search apps",
+            b"LSApplicationWorkspace",
+            b"defaultWorkspace",
+            b"allInstalledApplications",
+            b"allApplications",
+            b"localizedName",
+            b"applicationType",
+            b"appTags",
+            b"_applicationIconImageForBundleIdentifier:format:scale:",
+            b"Protected",
+            b"Loading installed apps...",
+            b"apps installed",
+            b"com.apple.springboard",
+            b"com.apple.Preferences",
         ]
         for needle in prefs_strings:
             check(needle in prefs, "prefs binary contains " + needle.decode("ascii"))
