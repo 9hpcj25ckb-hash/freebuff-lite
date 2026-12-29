@@ -246,18 +246,35 @@
 
 #pragma mark - Compose state
 
+- (void)updateComposeSpinner {
+    if (_composeBusy || _mediaLoading) {
+        if (!_composeSpinner.isAnimating) [_composeSpinner startAnimating];
+    } else {
+        if (_composeSpinner.isAnimating) [_composeSpinner stopAnimating];
+    }
+}
+
+- (void)updateMediaSummary {
+    char buffer[64];
+    if (BAMediaPickedSummary((int)_mediaItems.count, buffer, sizeof(buffer))) {
+        _mediaLabel.text = [NSString stringWithUTF8String:buffer];
+    }
+    _mediaLabel.textColor = _mediaItems.count > 0 ? [UIColor labelColor] : [UIColor secondaryLabelColor];
+}
+
 - (void)refreshComposeControls {
     NSString *text = BATrimmed(_composeView.text ?: @"");
     _composePlaceholder.hidden = (_composeView.text.length > 0);
     BOOL wasEnabled = _sendButton.enabled;
     BOOL canSend = BAMediaCanSend(text.length > 0 ? 1 : 0,
-                                  _mediaFileURL != nil ? 1 : 0,
+                                  _mediaItems.count > 0 ? 1 : 0,
                                   _composeBusy ? 1 : 0,
                                   _mediaLoading ? 1 : 0) ? YES : NO;
     _sendButton.enabled = canSend;
     _pickButton.enabled = !_composeBusy && !_mediaLoading;
     _sendButton.alpha = _sendButton.enabled ? 1.0 : 0.5;
     _pickButton.alpha = _pickButton.enabled ? 1.0 : 0.5;
+    [self updateComposeSpinner];
     // When typing turns Send on, bring the button above the keyboard and its
     // shortcuts bar so it is clearly visible and tappable.
     if (canSend && !wasEnabled && _composeView.isFirstResponder) {
@@ -284,11 +301,7 @@
 
 - (void)setComposeBusy:(BOOL)busy {
     _composeBusy = busy;
-    if (busy) {
-        [_composeSpinner startAnimating];
-    } else {
-        [_composeSpinner stopAnimating];
-    }
+    [self updateComposeSpinner];
     [self refreshComposeControls];
 }
 
@@ -296,17 +309,82 @@
     [self refreshComposeControls];
 }
 
-- (void)clearPickedMedia {
-    if (_mediaFileURL) {
-        [[NSFileManager defaultManager] removeItemAtURL:_mediaFileURL error:NULL];
+#pragma mark - Picked media list
+
+- (void)reloadMediaRows {
+    for (UIView *view in [_mediaListStack.arrangedSubviews copy]) {
+        [_mediaListStack removeArrangedSubview:view];
+        [view removeFromSuperview];
     }
-    _mediaFileURL = nil;
-    _mediaFilename = nil;
-    _mediaMIME = nil;
-    _uploadedURL = nil;
-    _mediaLoading = NO;
-    _mediaLabel.text = @"No media picked.";
-    _mediaLabel.textColor = [UIColor secondaryLabelColor];
-    [self refreshComposeControls];
+    BOOL editable = !_composeBusy && !_mediaLoading;
+    NSUInteger index = 0;
+    for (BuffyAskMediaItem *item in _mediaItems) {
+        UIView *row = [[UIView alloc] init];
+        row.backgroundColor = [UIColor secondarySystemBackgroundColor];
+        row.layer.cornerRadius = 10.0;
+        row.layoutMargins = UIEdgeInsetsMake(6.0, 10.0, 6.0, 6.0);
+
+        UILabel *label = [[UILabel alloc] init];
+        label.text = item.uploadedURL.length > 0 ? [item.summary stringByAppendingString:@" (uploaded)"] : item.summary;
+        label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        label.textColor = [UIColor labelColor];
+        label.numberOfLines = 0;
+        [label setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+        UIButton *remove = [UIButton buttonWithType:UIButtonTypeSystem];
+        remove.tag = (NSInteger)index;
+        [remove setTitle:@"Remove" forState:UIControlStateNormal];
+        remove.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        remove.tintColor = [UIColor systemRedColor];
+        remove.enabled = editable;
+        remove.alpha = editable ? 1.0 : 0.5;
+        [remove addTarget:self action:@selector(removeMediaItemTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [remove setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [remove setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+        UIStackView *rowStack = [[UIStackView alloc] initWithArrangedSubviews:@[ label, remove ]];
+        rowStack.axis = UILayoutConstraintAxisHorizontal;
+        rowStack.alignment = UIStackViewAlignmentCenter;
+        rowStack.spacing = 8.0;
+        rowStack.translatesAutoresizingMaskIntoConstraints = NO;
+        [row addSubview:rowStack];
+        [NSLayoutConstraint activateConstraints:@[
+            [rowStack.topAnchor constraintEqualToAnchor:row.layoutMarginsGuide.topAnchor],
+            [rowStack.bottomAnchor constraintEqualToAnchor:row.layoutMarginsGuide.bottomAnchor],
+            [rowStack.leadingAnchor constraintEqualToAnchor:row.layoutMarginsGuide.leadingAnchor],
+            [rowStack.trailingAnchor constraintEqualToAnchor:row.layoutMarginsGuide.trailingAnchor],
+        ]];
+        [_mediaListStack addArrangedSubview:row];
+        index++;
+    }
 }
 
+- (void)removeMediaItemTapped:(UIButton *)sender {
+    [self.view endEditing:YES];
+    if (_composeBusy || _mediaLoading) return;
+    NSInteger index = sender.tag;
+    if (index < 0 || (NSUInteger)index >= _mediaItems.count) return;
+    BuffyAskMediaItem *item = _mediaItems[(NSUInteger)index];
+    if (item.filePath.length > 0) [[NSFileManager defaultManager] removeItemAtPath:item.filePath error:NULL];
+    [_mediaItems removeObjectAtIndex:(NSUInteger)index];
+    [self reloadMediaRows];
+    [self updateMediaSummary];
+    [self refreshComposeControls];
+    if (_mediaItems.count == 0) {
+        [self setStatusLabel:_composeStatusLabel text:@"No media picked." error:NO];
+    }
+}
+
+- (void)clearPickedMedia {
+    for (BuffyAskMediaItem *item in _mediaItems) {
+        if (item.filePath.length > 0) [[NSFileManager defaultManager] removeItemAtPath:item.filePath error:NULL];
+    }
+    [_mediaItems removeAllObjects];
+    [_loadFailures removeAllObjects];
+    [_uploadFailures removeAllObjects];
+    _pendingLoads = 0;
+    _mediaLoading = NO;
+    [self reloadMediaRows];
+    [self updateMediaSummary];
+    [self refreshComposeControls];
+}
