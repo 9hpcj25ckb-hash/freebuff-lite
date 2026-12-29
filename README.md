@@ -7,7 +7,7 @@ two targets in one repository:
 | --- | --- | --- |
 | `FreebuffLite` | Web wrapper: shows freebuff.com/cloud in a WKWebView | `latest` → `freebuff-lite-unsigned.ipa` |
 | `FreebuffLiteNative` | Native SwiftUI client: talks to freebuff.com's workspace cloud API directly | `native-v3` → `freebuff-lite-native-unsigned.ipa` |
-| `BuffyAsk` tweak | Rootless SpringBoard tweak plus Settings bundle: two-way Buffy chat (popup with typed replies, compose screen, image/video links, GitHub wake-up) and app hijack with an app picker | `buffy-ask-tweak-v2.2` → `com.nirab.buffyasktweak_0.2.2_iphoneos-arm64.deb` |
+| `BuffyAsk` tweak | Rootless SpringBoard tweak plus Settings bundle: two-way Buffy chat (popup with typed replies, compose screen, image/video links, GitHub wake-up) and app hijack with an app picker and an above-dock full-screen menu | `buffy-ask-tweak-v2.3` → `com.nirab.buffyasktweak_0.2.3_iphoneos-arm64.deb` |
 
 The two apps are unsigned arm64 IPAs with a minimum of iOS 17.0, made for
 TrollStore Lite. No Apple developer account is needed.
@@ -17,8 +17,9 @@ TrollStore Lite. No Apple developer account is needed.
 A rootless Theos tweak injected into `com.apple.springboard` (package
 `com.nirab.buffyasktweak`) plus a settings bundle (`BuffyAskPrefs.bundle`) in
 the Settings app. It is for rootless jailbreaks (Dopamine, ElleKit, `/var/jb`).
-Version 0.2.2 is a full two-way chat with Buffy plus app hijack: chosen apps
-do not open; SpringBoard shows the BuffyAsk settings screen instead.
+Version 0.2.3 is a full two-way chat with Buffy plus app hijack: chosen apps
+do not open; SpringBoard shows the BuffyAsk settings screen full screen, above
+the dock, instead.
 
 ### Popup (SpringBoard)
 
@@ -44,7 +45,12 @@ do not open; SpringBoard shows the BuffyAsk settings screen instead.
 
 - **Message Buffy**: type a message, pick one image or video from Photos
   (`PHPickerViewController`), tap **Send to Buffy**. He can send any time.
-  Media is uploaded from the iPad:
+  The picker loads the exact picked item from Photos (the original PNG, JPEG
+  or GIF as it is; HEIC and other photo formats are converted to JPEG).
+  **Send to Buffy** turns on as soon as there is text or a picked file, stays
+  off while a picked item is loading, and the page sits above the keyboard and
+  its undo / redo / paste bar so Send is visible and tappable. The keyboard
+  closes after a pick. Media is uploaded from the iPad:
   - Images: JPEG, PNG and GIF upload as they are. HEIC and other photo formats
     are converted to JPEG first.
   - Videos upload as they are (`.mov` / `.mp4`). The screen warns when a video
@@ -89,9 +95,14 @@ do not open; SpringBoard shows the BuffyAsk settings screen instead.
   launch and shows the real BuffyAsk settings screen (the principal class of
   `BuffyAskPrefs.bundle`, `BuffyAskPrefsListController`, the same controller
   as Settings > BuffyAsk) full screen in its own window. It does not open the
-  Settings app.
-- A **Done** button closes the menu and returns to the home screen. The
-  feature can also be turned off inside the menu.
+  Settings app. Home screen icons and dock icons use the same launch hooks.
+- The menu window is at `UIWindowLevelAlert + 1` (2001), above the iPad dock,
+  the status bar and alerts. It uses the foreground window scene, covers the
+  full screen including the dock area, is opaque and takes all touches, so the
+  dock cannot show over the menu, cover the Done button or take its taps.
+- A **Done** button closes the menu and returns to the home screen (the home
+  screen window becomes key again). The feature can also be turned off inside
+  the menu.
 - Safety: `com.apple.springboard` and `com.apple.Preferences` (Settings) are
   never hijacked, even if they appear in the defaults list. Only the main
   thread presents the menu. Every hook is wrapped in `@try/@catch`. If
@@ -125,13 +136,15 @@ connection**, then **Save settings**.
 ### Files and install
 
 - `BuffyAskTweak/BuffyAsk.xm` (SpringBoard tweak, includes `BuffyAskListener.inc` and `BuffyAskHijack.inc`, plus the app hijack hooks)
-- `BuffyAskTweak/BuffyAskHijack.inc` (hijack menu presenter: loads `Preferences.framework` and `BuffyAskPrefs.bundle` on demand)
-- `BuffyAskTweak/shared/BuffyAskHijackCore.h` (hijack and app-list filter rules, plain C)
+- `BuffyAskTweak/BuffyAskHijack.inc` (hijack menu presenter: loads `Preferences.framework` and `BuffyAskPrefs.bundle` on demand; full-screen window above the dock)
+- `BuffyAskTweak/shared/BuffyAskHijackCore.h` (hijack and app-list filter rules and hijack window level, plain C)
+- `BuffyAskTweak/shared/BuffyAskMediaCore.h` (compose media rules: image type, file name, upload name and Send button state, plain C)
 - `BuffyAskTweak/prefs/BuffyAskPrefs.m`, `BuffyAskNet.h/.m` (settings bundle: compose, GitHub, popups, app hijack and app picker)
 - `BuffyAskTweak/prefs/Resources/Info.plist`, `icon.png`, `icon@2x.png`, `icon@3x.png`
 - `BuffyAskTweak/layout/Library/PreferenceLoader/Preferences/BuffyAsk.plist`
 - `tools/test_ask_package.py` (deb checks, also run in CI)
 - `tools/test_hijack_logic.c` (app hijack rule checks, compiled and run in CI)
+- `tools/test_media_logic.c` (compose media rule checks, compiled and run in CI)
 
 The deb depends on `preferenceloader` (PreferenceLoader). The PreferenceLoader
 entry sets `isController = true`, `detail = BuffyAskPrefsListController` and
@@ -140,7 +153,7 @@ bundle as a controller screen, so no working BuffyAsk row appears in Settings.
 The bundle `Info.plist` has `NSPrincipalClass = BuffyAskPrefsListController`
 and carries the three icon files.
 
-Install on the iPad: `dpkg -i com.nirab.buffyasktweak_0.2.2_iphoneos-arm64.deb`
+Install on the iPad: `dpkg -i com.nirab.buffyasktweak_0.2.3_iphoneos-arm64.deb`
 (as root via SSH), then `killall -9 SpringBoard`. The deb installs the tweak
 under `/var/jb/Library/MobileSubstrate/DynamicLibraries/` (filter:
 `com.apple.springboard` only), the settings bundle under
@@ -288,12 +301,15 @@ Homebrew, a prebuilt Procursus `ldid` and Theos with the iOS 16.5 SDK. It
 builds the rootless `BuffyAsk` tweak and its settings bundle (`make package
 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless`) and uploads the `.deb` as an
 artifact. The `buffy-ask-test` job runs on `ubuntu-latest`, downloads the
-artifact, compiles and runs `tools/test_hijack_logic.c` (hijack rules and app
-picker filter), runs `tools/test_ask_package.py` on the `.deb` (control
-fields, file list, SpringBoard-only filter, arm64 binaries, preference bundle
-plists, the PreferenceLoader entry keys (`isController`, `icon`), bundle
-icons, embedded endpoints, hook selectors and app picker strings), and
-publishes the `.deb` to release `buffy-ask-tweak-v2.2` (`--latest=false`).
+artifact, compiles and runs `tools/test_hijack_logic.c` (hijack rules, app
+picker filter and hijack window level) and `tools/test_media_logic.c` (image
+type, file name, upload name and Send button state), runs
+`tools/test_ask_package.py` on the `.deb` (control fields, file list,
+SpringBoard-only filter, arm64 binaries, preference bundle plists, the
+PreferenceLoader entry keys (`isController`, `icon`), bundle icons, embedded
+endpoints, hook selectors, app picker strings, photo picker selectors and the
+window level symbol), and publishes the `.deb` to release
+`buffy-ask-tweak-v2.3` (`--latest=false`).
 The app jobs skip pushes of `buffy-*` tags so a tweak release holds only its
 `.deb`.
 
