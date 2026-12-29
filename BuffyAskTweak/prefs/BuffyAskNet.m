@@ -3,10 +3,10 @@
 // (litterbox.catbox.moe with fallback to catbox.moe).
 
 #import "BuffyAskNet.h"
+#import "../shared/BuffyAskMediaCore.h"
 #import <UIKit/UIKit.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <ctype.h>
 
 static NSString * const kGitHubAPIBase = @"https://api.github.com";
 static NSString * const kUserAgent = @"BuffyAsk/0.2 (iPad; iPadOS 17)";
@@ -198,33 +198,6 @@ static NSString *BAMultipartBoundary(void) {
     return [@"----BuffyAskBoundary" stringByAppendingString:[[NSUUID UUID].UUIDString stringByReplacingOccurrencesOfString:@"-" withString:@""]];
 }
 
-static NSString *BASafeFilename(NSString *filename, NSString *mimeType) {
-    NSString *name = [filename lastPathComponent] ?: @"file";
-    NSMutableString *safe = [NSMutableString string];
-    for (NSUInteger i = 0; i < name.length; i++) {
-        unichar c = [name characterAtIndex:i];
-        if (c < 128 && (isalnum((int)c) || c == '.' || c == '_' || c == '-')) {
-            [safe appendFormat:@"%c", (char)c];
-        } else {
-            [safe appendString:@"_"];
-        }
-    }
-    if (safe.length == 0) safe = [NSMutableString stringWithString:@"file"];
-    if ([safe hasPrefix:@"."]) [safe insertString:@"file" atIndex:0];
-    // Keep the extension that matches the MIME type.
-    if ([mimeType isEqualToString:@"image/jpeg"] && ![safe.pathExtension.lowercaseString isEqualToString:@"jpg"] && ![safe.pathExtension.lowercaseString isEqualToString:@"jpeg"]) {
-        safe = [[safe stringByDeletingPathExtension] stringByAppendingPathExtension:@"jpg"].mutableCopy;
-    } else if ([mimeType isEqualToString:@"image/png"] && ![safe.pathExtension.lowercaseString isEqualToString:@"png"]) {
-        safe = [[safe stringByDeletingPathExtension] stringByAppendingPathExtension:@"png"].mutableCopy;
-    } else if (safe.pathExtension.length == 0) {
-        NSString *ext = @"bin";
-        if ([mimeType isEqualToString:@"video/quicktime"]) ext = @"mov";
-        else if ([mimeType isEqualToString:@"video/mp4"]) ext = @"mp4";
-        safe = [[safe stringByAppendingPathExtension:ext] mutableCopy];
-    }
-    return [safe copy];
-}
-
 // Writes "<fields + file>" multipart body to a temporary file and returns its URL.
 static NSURL *BAWriteMultipartFile(NSString *filePath, NSString *filename, NSString *mimeType, NSArray<NSArray<NSString *> *> *fieldPairs, NSString *boundary, NSError **outError) {
     NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"buffyask-upload-%@.part", [NSUUID UUID].UUIDString]];
@@ -357,7 +330,12 @@ void BAUploadMedia(NSString *filePath, NSString *filename, NSString *mimeType, v
         return;
     }
 
-    NSString *safeName = BASafeFilename(filename, mimeType);
+    char nameBuffer[200];
+    NSString *safeName = nil;
+    if (BAMediaSafeUploadName(filename.UTF8String, mimeType.UTF8String, nameBuffer, sizeof(nameBuffer))) {
+        safeName = [NSString stringWithUTF8String:nameBuffer];
+    }
+    if (safeName.length == 0) safeName = @"file";
     BOOL fitsCatbox = size <= BA_CATBOX_MAX_BYTES;
     report([NSString stringWithFormat:@"Uploading %@ (%.1f MB) to litterbox.catbox.moe (link valid 72h)...", safeName, (double)size / (1024.0 * 1024.0)]);
 
