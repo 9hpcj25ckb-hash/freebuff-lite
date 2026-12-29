@@ -194,11 +194,16 @@ static void BAHijackCloseMenu(void) {
     window.hidden = YES;
     window.rootViewController = nil;
     // Give the key window back to SpringBoard's own window (the home screen).
+    // Walk the window scenes instead of the deprecated UIApplication.windows.
     UIWindow *fallback = nil;
-    for (UIWindow *candidate in UIApplication.sharedApplication.windows) {
-        if (candidate == window || candidate.hidden) continue;
-        if (candidate.windowLevel > UIWindowLevelNormal + 1.0) continue;
-        if (fallback == nil || candidate.windowLevel > fallback.windowLevel) fallback = candidate;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        UIWindowScene *windowScene = (UIWindowScene *)scene;
+        for (UIWindow *candidate in windowScene.windows) {
+            if (candidate == window || candidate.hidden) continue;
+            if (candidate.windowLevel > UIWindowLevelNormal + 1.0) continue;
+            if (fallback == nil || candidate.windowLevel > fallback.windowLevel) fallback = candidate;
+        }
     }
     if (fallback != nil) [fallback makeKeyWindow];
     BASLog("hijack: menu closed");
