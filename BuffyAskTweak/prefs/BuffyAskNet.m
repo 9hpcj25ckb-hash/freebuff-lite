@@ -17,18 +17,24 @@ static NSString *BATrim(id value) {
     return [(NSString *)value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
-NSString *BAGitHubIssueBody(NSString *fromLine, NSString *text, NSArray<NSString *> *mediaURLs) {
+NSString *BAGitHubIssueBody(NSString *fromLine, NSString *text, NSArray<NSString *> *mediaURLs, NSArray<NSString *> *failureLines) {
     NSMutableString *body = [NSMutableString stringWithString:fromLine ?: @"from: pt compose"];
     NSString *trimmed = BATrim(text);
     if (trimmed.length > 0) {
         [body appendString:@"\n\n"];
         [body appendString:trimmed];
     }
-    if (mediaURLs.count > 0) {
+    BOOL hasURLs = mediaURLs.count > 0;
+    BOOL hasFailures = failureLines.count > 0;
+    if (hasURLs || hasFailures) {
         [body appendString:@"\n\n"];
         for (NSString *url in mediaURLs) {
             if (![url isKindOfClass:[NSString class]] || url.length == 0) continue;
             [body appendFormat:@"media: %@\n", url];
+        }
+        for (NSString *line in failureLines) {
+            if (![line isKindOfClass:[NSString class]] || line.length == 0) continue;
+            [body appendFormat:@"%@\n", line];
         }
     }
     return [body copy];
