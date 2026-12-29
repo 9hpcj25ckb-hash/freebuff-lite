@@ -114,6 +114,64 @@ int main(void) {
     check_str(out, "file.png", "NULL name uploads as file.png");
     check(BAMediaSafeUploadName("IMG_2023.png", "image/png", out, 4) == 0, "short upload buffer is reported");
 
+    /* Multi-item compose (v2.4): up to 50 items, count text, failure lines. */
+    check(BAMEDIA_MAX_ITEMS == 50, "one pick session takes up to 50 items");
+    check(BAMediaClampItemCount(0) == 0, "item count 0 stays 0");
+    check(BAMediaClampItemCount(1) == 1, "item count 1 stays 1");
+    check(BAMediaClampItemCount(50) == 50, "item count 50 stays 50");
+    check(BAMediaClampItemCount(51) == 50, "item count above 50 is cut to 50");
+    check(BAMediaClampItemCount(500) == 50, "large item count is cut to 50");
+    check(BAMediaClampItemCount(-3) == 0, "negative item count becomes 0");
+    check(BAMediaCanSend(0, 50, 0, 0) == 1, "Send is on with 50 picked items and no text");
+    check(BAMediaShouldCreateIssue(0, 0) == 0, "no text and no uploaded media sends no issue");
+    check(BAMediaShouldCreateIssue(1, 0) == 1, "text with no uploaded media still sends the issue");
+    check(BAMediaShouldCreateIssue(0, 1) == 1, "one uploaded link sends the issue");
+    check(BAMediaShouldCreateIssue(0, 50) == 1, "50 uploaded links send the issue");
+    check(BAMediaShouldCreateIssue(1, 3) == 1, "text and uploaded links send the issue");
+
+    check(BAMediaPickedSummary(0, out, sizeof(out)) == 1, "count text for 0 builds");
+    check_str(out, "No media picked.", "0 items shows No media picked.");
+    check(BAMediaPickedSummary(1, out, sizeof(out)) == 1, "count text for 1 builds");
+    check_str(out, "1 item picked.", "1 item shows 1 item picked.");
+    check(BAMediaPickedSummary(3, out, sizeof(out)) == 1, "count text for 3 builds");
+    check_str(out, "3 items picked.", "3 items shows 3 items picked.");
+    check(BAMediaPickedSummary(50, out, sizeof(out)) == 1, "count text for 50 builds");
+    check_str(out, "50 items picked.", "50 items shows 50 items picked.");
+    check(BAMediaPickedSummary(60, out, sizeof(out)) == 1, "count text for 60 builds");
+    check_str(out, "50 items picked.", "count text never goes above 50");
+    check(BAMediaPickedSummary(2, out, 4) == 0, "short count buffer is reported");
+    check_str(out, "", "short count buffer stays empty on failure");
+    check(BAMediaPickedSummary(2, NULL, 10) == 0, "NULL count buffer is reported");
+
+    check(BAMediaFailureLine("IMG_2024.heic", "Upload failed. litterbox: HTTP 500.", out, sizeof(out)) == 1, "failure line builds");
+    check_str(out, "media failed: IMG_2024.heic: Upload failed. litterbox: HTTP 500.", "failure line names the item and the reason");
+    check(BAMediaFailureLine("IMG_2024.heic", "", out, sizeof(out)) == 1, "failure line without reason builds");
+    check_str(out, "media failed: IMG_2024.heic", "failure line without reason names the item only");
+    check(BAMediaFailureLine("IMG_2024.heic", NULL, out, sizeof(out)) == 1, "failure line with NULL reason builds");
+    check_str(out, "media failed: IMG_2024.heic", "NULL reason is the same as no reason");
+    check(BAMediaFailureLine(NULL, "Upload failed.", out, sizeof(out)) == 1, "failure line without name builds");
+    check_str(out, "media failed: item: Upload failed.", "missing name becomes item");
+    check(BAMediaFailureLine("", "Bad", out, sizeof(out)) == 1, "failure line with empty name builds");
+    check_str(out, "media failed: item: Bad", "empty name becomes item");
+    check(BAMediaFailureLine("IMG\n2024.png", "line1\r\nline2", out, sizeof(out)) == 1, "failure line with newlines builds");
+    check_str(out, "media failed: IMG 2024.png: line1 line2", "newlines in the name and reason become spaces");
+    check(BAMediaFailureLine("  spaced  name.png  ", "  reason  ", out, sizeof(out)) == 1, "failure line with extra spaces builds");
+    check_str(out, "media failed: spaced name.png: reason", "extra spaces and ends are cleaned up");
+    check(BAMediaFailureLine("IMG_2024.heic", "bad", out, 12) == 0, "short failure buffer is reported");
+    check_str(out, "", "short failure buffer stays empty on failure");
+    check(BAMediaFailureLine("IMG_2024.heic", "bad", NULL, 100) == 0, "NULL failure buffer is reported");
+    {
+        char longReason[400];
+        char longOut[400];
+        size_t i;
+        for (i = 0; i < sizeof(longReason) - 1; i++) longReason[i] = 'x';
+        longReason[sizeof(longReason) - 1] = '\0';
+        check(BAMediaFailureLine("IMG_2024.heic", longReason, longOut, sizeof(longOut)) == 1, "failure line with a very long reason builds");
+        check(strlen(longOut) < 200, "long failure reason is cut short");
+        check(strncmp(longOut, "media failed: IMG_2024.heic: xxx", 31) == 0, "long failure line keeps the prefix and name");
+        check(strstr(longOut, "...") != NULL && strcmp(longOut + strlen(longOut) - 3, "...") == 0, "long failure line ends with ...");
+    }
+
     printf("\n");
     if (failures > 0) {
         printf("%d of %d media checks failed\n", failures, checks);
