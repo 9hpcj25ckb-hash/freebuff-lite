@@ -29,6 +29,12 @@ int main(void) {
     char storage[BIG][32];
     int i;
 
+    /* Hijack window level: above UIWindowLevelAlert (2000.0), the status bar
+     * (1000.0) and the old normal+1 window that the dock covered in v2.2. */
+    check(BAHIJACK_WINDOW_LEVEL > 2000.0, "hijack window level is above UIWindowLevelAlert (2000)");
+    check(BAHIJACK_WINDOW_LEVEL > 1000.0, "hijack window level is above UIWindowLevelStatusBar (1000)");
+    check(BAHIJACK_WINDOW_LEVEL > 1.0, "hijack window level is above the old normal+1 window (below the dock)");
+
     /* Protected bundles. */
     check(BAHijackIsProtectedBundle("com.apple.springboard") == 1, "SpringBoard is protected");
     check(BAHijackIsProtectedBundle("com.apple.Preferences") == 1, "Settings is protected");
