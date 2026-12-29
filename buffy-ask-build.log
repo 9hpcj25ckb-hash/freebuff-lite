@@ -1,0 +1,52 @@
+xz 5.8.3 is already installed but outdated (so it will be upgraded).
+::warning::You are using macOS on Intel x86_64.%0AWe do not provide support for this platform (as-of September 2026, announced August 2025).%0A%0AApple have dropped Intel x86_64 support in macOS Golden Gate (27).%0AGitHub Actions are dropping macOS Intel x86_64 runners in 2027.%0AHomebrew is a non-profit project run entirely by volunteers, not employees.%0AIf the biggest companies in the world cannot support macOS Intel x86_64%0Aany longer, sadly neither can we.%0A%0AHomebrew no longer builds bottles for this configuration.%0AConsider MacPorts, which provides binary packages for this macOS version:%0A  https://www.macports.org
+
+[32m==>[0m [1mDownloading bottle manifests[0m
+✔︎ Bottle Manifest make (4.4.1)
+[34m==>[0m [1mDownloading https://raw.githubusercontent.com/Homebrew/homebrew-core/a96624b97ecc9b9e113c3ffcfe053fcfcc556fea/Formula/x/xz.rb[0m
+Already downloaded: /Users/runner/Library/Caches/Homebrew/downloads/ba53c0ee38e90065b71796c51822a77eb47f11b8b2c32853a6abde9b0bb2f256--xz.rb
+[32m==>[0m [1mFetching downloads for: [32mmake[39m and [32mxz[39m[0m
+✔︎ API Source xz.rb
+✔︎ Formula xz (5.8.5)
+✔︎ Bottle make (4.4.1)
+[34m==>[0m [1mPouring make--4.4.1.sequoia.bottle.1.tar.gz[0m
+🍺  /usr/local/Cellar/make/4.4.1: 17 files, 1.3MB
+[32m==>[0m [1mUpgrading [32mxz[39m[0m
+  5.8.3 -> 5.8.5 
+[34m==>[0m [1m./configure --disable-silent-rules --disable-nls[0m
+[34m==>[0m [1mmake check[0m
+[34m==>[0m [1mmake install[0m
+🍺  /usr/local/Cellar/xz/5.8.5: 96 files, 2.6MB, built in 1 minute 46 seconds
+[32m==>[0m [1mCaveats[0m
+[34m==>[0m [1mmake[0m
+GNU "make" has been installed as "gmake".
+If you need to use it as "make", you can add a "gnubin" directory
+to your PATH from your bashrc like:
+
+    PATH="/usr/local/opt/make/libexec/gnubin:$PATH"
+
+This is a Tier 3 configuration:
+  [4mhttps://docs.brew.sh/Support-Tiers#tier-3[24m
+Please do not file Homebrew issues for problems specific to Tier 3.
+Ask the community on Homebrew Discussions:
+  [4mhttps://github.com/orgs/Homebrew/discussions[24m
+[0;36m==> [1;39mCleaning…[m
+[1;31m> [1;3;39mMaking all for tweak BuffyAsk…[m
+[0;31m==> [1;39mPreprocessing BuffyAskOpenGuard.xm…[m
+[0;31m==> [1;39mPreprocessing BuffyAsk.xm…[m
+[0;32m==> [1;39mCompiling BuffyAskOpenGuard.xm (arm64)…[m
+[0;32m==> [1;39mCompiling BuffyAsk.xm (arm64)…[m
+In file included from BuffyAsk.xm:608:
+[1m/Users/runner/work/freebuff-lite/freebuff-lite/BuffyAskTweak/BuffyAskHijack.inc:634:35: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'CACornerCurveContinuous'; did you mean 'kCACornerCurveContinuous'?[0m
+  634 |     _cardView.layer.cornerCurve = CACornerCurveContinuous;[0m
+      | [0;1;32m                                  ^~~~~~~~~~~~~~~~~~~~~~~
+[0m      | [0;32m                                  kCACornerCurveContinuous
+[0m[1m/Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.5.sdk/System/Library/Frameworks/QuartzCore.framework/Headers/CALayer.h:1045:36: [0m[0;1;36mnote: [0m'kCACornerCurveContinuous' declared here[0m
+ 1045 | CA_EXTERN CALayerCornerCurve const kCACornerCurveContinuous[0m
+      | [0;1;32m                                   ^
+[0m1 error generated.
+make[3]: *** [/Users/runner/work/freebuff-lite/freebuff-lite/theos/makefiles/instance/rules.mk:419: /Users/runner/work/freebuff-lite/freebuff-lite/BuffyAskTweak/.theos/obj/arm64/BuffyAsk.xm.25c12e0b.o] Error 1
+rm /Users/runner/work/freebuff-lite/freebuff-lite/BuffyAskTweak/.theos/obj/arm64/BuffyAsk.xm.mm
+make[2]: *** [/Users/runner/work/freebuff-lite/freebuff-lite/theos/makefiles/instance/library.mk:52: /Users/runner/work/freebuff-lite/freebuff-lite/BuffyAskTweak/.theos/obj/arm64/BuffyAsk.dylib] Error 2
+make[1]: *** [/Users/runner/work/freebuff-lite/freebuff-lite/theos/makefiles/instance/library.mk:37: internal-library-all_] Error 2
+make: *** [/Users/runner/work/freebuff-lite/freebuff-lite/theos/makefiles/master/rules.mk:146: BuffyAsk.all.tweak.variables] Error 2
