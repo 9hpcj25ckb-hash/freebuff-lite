@@ -9,6 +9,12 @@
 #include <stddef.h>
 #include <string.h>
 
+// Level of the full-screen hijack window. UIWindowLevelAlert is 2000.0 on iOS;
+// one point above it puts the menu above the iPad dock, the status bar and
+// alert windows, so the dock can never sit over the menu or take its touches.
+// The C test checks this value is above alert level.
+#define BAHIJACK_WINDOW_LEVEL 2001.0
+
 // Bundles that can never be hijacked. SpringBoard is the tweak host itself.
 // Settings stays reachable so the feature can always be switched off.
 static inline int BAHijackIsProtectedBundle(const char *bundleID) {
