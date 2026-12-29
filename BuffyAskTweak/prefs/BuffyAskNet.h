@@ -26,8 +26,10 @@
 typedef void (^BAGitHubCompletion)(BOOL ok, NSString *issueURL, NSString *errorMessage);
 typedef void (^BAUploadCompletion)(BOOL ok, NSString *url, BOOL permanent, NSString *errorMessage);
 
-// "from: pt reply <id>" or "from: pt compose", then the text, then "media: <url>" lines.
-NSString *BAGitHubIssueBody(NSString *fromLine, NSString *text, NSArray<NSString *> *mediaURLs);
+// "from: pt reply <id>" or "from: pt compose", then the text, then one
+// "media: <url>" line per uploaded item, then one pre-built line per item that
+// failed (for example "media failed: IMG_2024.heic: Upload failed. ...").
+NSString *BAGitHubIssueBody(NSString *fromLine, NSString *text, NSArray<NSString *> *mediaURLs, NSArray<NSString *> *failureLines);
 // "pt: <first 40 chars>".
 NSString *BAGitHubIssueTitle(NSString *text, NSString *fallback);
 
