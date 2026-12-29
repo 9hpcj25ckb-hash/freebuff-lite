@@ -1,0 +1,97 @@
+/* Tests for the BuffyAsk app hijack rules (BuffyAskTweak/shared/BuffyAskHijackCore.h).
+ * Runs on Linux in CI with cc; no UIKit, no device needed.
+ * Exit code 0 means all checks passed. */
+
+#include <stdio.h>
+#include <string.h>
+#include "BuffyAskHijackCore.h"
+
+static int failures = 0;
+static int checks = 0;
+
+static void check(int condition, const char *label) {
+    checks++;
+    if (condition) {
+        printf("ok   %s\n", label);
+    } else {
+        printf("FAIL %s\n", label);
+        failures++;
+    }
+}
+
+int main(void) {
+    const char *two_apps[] = { "com.example.notes", "com.example.game" };
+    const char *with_empty[] = { "", "com.example.notes" };
+    const char *with_null[] = { NULL, "com.example.notes" };
+    const char *protected_list[] = { "com.apple.springboard", "com.apple.Preferences", "com.example.notes" };
+    enum { BIG = 80 };
+    static const char *big[BIG];
+    char storage[BIG][32];
+    int i;
+
+    /* Protected bundles. */
+    check(BAHijackIsProtectedBundle("com.apple.springboard") == 1, "SpringBoard is protected");
+    check(BAHijackIsProtectedBundle("com.apple.Preferences") == 1, "Settings is protected");
+    check(BAHijackIsProtectedBundle("com.example.notes") == 0, "a normal app is not protected");
+    check(BAHijackIsProtectedBundle("") == 1, "empty bundle id is treated as protected");
+    check(BAHijackIsProtectedBundle(NULL) == 1, "NULL bundle id is treated as protected");
+
+    /* List matching. */
+    check(BAHijackListContains(two_apps, 2, "com.example.notes") == 1, "list contains first app");
+    check(BAHijackListContains(two_apps, 2, "com.example.game") == 1, "list contains second app");
+    check(BAHijackListContains(two_apps, 2, "com.example.other") == 0, "list does not contain an unlisted app");
+    check(BAHijackListContains(two_apps, 2, "COM.EXAMPLE.NOTES") == 0, "bundle id matching is case-sensitive");
+    check(BAHijackListContains(two_apps, 0, "com.example.notes") == 0, "empty list contains nothing");
+    check(BAHijackListContains(NULL, 2, "com.example.notes") == 0, "NULL list contains nothing");
+    check(BAHijackListContains(with_empty, 2, "") == 0, "empty bundle id is never matched");
+    check(BAHijackListContains(with_null, 2, "com.example.notes") == 1, "NULL entries in the list are skipped");
+    check(BAHijackListContains(two_apps, 2, NULL) == 0, "NULL bundle id is never matched");
+
+    /* Intercept decision. */
+    check(BAHijackShouldIntercept("com.example.notes", 0, two_apps, 2) == 0, "master switch off blocks nothing");
+    check(BAHijackShouldIntercept("com.example.notes", 1, two_apps, 2) == 1, "master on + listed app is intercepted");
+    check(BAHijackShouldIntercept("com.example.game", 1, two_apps, 2) == 1, "master on + second listed app is intercepted");
+    check(BAHijackShouldIntercept("com.example.mail", 1, two_apps, 2) == 0, "master on + unlisted app opens normally");
+    check(BAHijackShouldIntercept("com.example.notes", 1, NULL, 0) == 0, "master on + no chosen apps blocks nothing");
+    check(BAHijackShouldIntercept("com.example.notes", 0, NULL, 0) == 0, "master off + no chosen apps blocks nothing");
+    check(BAHijackShouldIntercept(NULL, 1, two_apps, 2) == 0, "NULL bundle id opens normally");
+    check(BAHijackShouldIntercept("", 1, two_apps, 2) == 0, "empty bundle id opens normally");
+    check(BAHijackShouldIntercept("com.apple.springboard", 1, protected_list, 3) == 0, "SpringBoard is never intercepted even if listed");
+    check(BAHijackShouldIntercept("com.apple.Preferences", 1, protected_list, 3) == 0, "Settings is never intercepted even if listed");
+    check(BAHijackShouldIntercept("com.example.notes", 1, protected_list, 3) == 1, "normal app in the same list is still intercepted");
+    check(BAHijackShouldIntercept("com.apple.springboard", 0, protected_list, 3) == 0, "SpringBoard stays unblocked with master off");
+
+    /* Large list (more than 64 chosen apps). */
+    for (i = 0; i < BIG; i++) {
+        snprintf(storage[i], sizeof(storage[i]), "com.example.app%02d", i);
+        big[i] = storage[i];
+    }
+    check(BAHijackShouldIntercept("com.example.app00", 1, big, BIG) == 1, "first app in an 80-app list is intercepted");
+    check(BAHijackShouldIntercept("com.example.app79", 1, big, BIG) == 1, "last app in an 80-app list is intercepted");
+    check(BAHijackShouldIntercept("com.example.app80", 1, big, BIG) == 0, "app not in an 80-app list opens normally");
+    check(BAHijackShouldIntercept("com.example.app00", 0, big, BIG) == 0, "80-app list with master off blocks nothing");
+
+    /* App picker filter. */
+    check(BAHijackShouldListApp("com.example.notes", "User", 0) == 1, "App Store app (User) is listed");
+    check(BAHijackShouldListApp("com.apple.mobilesafari", "System", 0) == 1, "system app (System) is listed");
+    check(BAHijackShouldListApp("com.example.notes", NULL, 0) == 1, "app with no applicationType is listed");
+    check(BAHijackShouldListApp("com.example.notes", "", 0) == 1, "app with empty applicationType is listed");
+    check(BAHijackShouldListApp("com.example.notes", "User", 1) == 0, "hidden-tagged app is skipped");
+    check(BAHijackShouldListApp("com.example.notes", "Internal", 0) == 0, "non-app bundle type (Internal) is skipped");
+    check(BAHijackShouldListApp("com.example.notes", "Developer", 0) == 0, "non-app bundle type (Developer) is skipped");
+    check(BAHijackShouldListApp("", "User", 0) == 0, "empty bundle id is skipped");
+    check(BAHijackShouldListApp(NULL, "User", 0) == 0, "NULL bundle id is skipped");
+    check(BAHijackShouldListApp("com.apple.springboard", "System", 0) == 0, "SpringBoard is not offered in the app list");
+    check(BAHijackShouldListApp("com.nirab.buffyasktweak.prefs", "System", 0) == 0, "the BuffyAsk bundle is not offered in the app list");
+    check(BAHijackShouldListApp("com.apple.Preferences", "System", 0) == 1, "Settings is listed so it can show as Protected");
+    check(BAHijackIsProtectedBundle("com.apple.Preferences") == 1, "listed Settings stays protected");
+    check(BAHijackShouldIntercept("com.apple.Preferences", 1, protected_list, 3) == 0, "listed Settings cannot be hijacked");
+
+    printf("\n");
+    if (failures > 0) {
+        printf("%d of %d hijack checks failed\n", failures, checks);
+        return 1;
+    }
+    printf("All %d hijack checks passed.\n", checks);
+    return 0;
+}
