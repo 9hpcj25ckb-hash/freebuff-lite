@@ -637,10 +637,11 @@ static void BAGitHubCreateIssue(NSString *token, NSString *owner, NSString *repo
 %hook SBApplication
 // Icon launch delegate: return NO to cancel the launch.
 - (bool)icon:(id)icon launchFromLocation:(id)location context:(id)context {
+    id app = (id)self;
     NSString *bundleID = nil;
     @try {
-        if ([self respondsToSelector:@selector(bundleIdentifier)]) {
-            bundleID = [self bundleIdentifier];
+        if ([app respondsToSelector:@selector(bundleIdentifier)]) {
+            bundleID = [app bundleIdentifier];
         }
     } @catch (NSException *exception) {
         bundleID = nil;
@@ -651,10 +652,11 @@ static void BAGitHubCreateIssue(NSString *token, NSString *owner, NSString *repo
 
 // App-level launch entry (also reached from Spotlight and widget launches).
 - (void)launchFromIcon:(id)icon location:(id)location context:(id)context {
+    id app = (id)self;
     NSString *bundleID = nil;
     @try {
-        if ([self respondsToSelector:@selector(bundleIdentifier)]) {
-            bundleID = [self bundleIdentifier];
+        if ([app respondsToSelector:@selector(bundleIdentifier)]) {
+            bundleID = [app bundleIdentifier];
         }
     } @catch (NSException *exception) {
         bundleID = nil;
