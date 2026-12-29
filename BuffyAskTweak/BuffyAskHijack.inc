@@ -686,7 +686,7 @@ static void BAHijackSetup(void) {
     close.frame = CGRectMake(2.0, 0.0, barHeight, barHeight);
     UILabel *title = (UILabel *)[_titleBar viewWithTag:103];
     title.frame = CGRectMake(barHeight, 0.0, MAX(0.0, width - 2.0 * barHeight), barHeight);
-    _contentController.view.frame = CGRectMake(0.0, barHeight, width, MAX(0.0, bounds.size.height - bahHeight));
+    _contentController.view.frame = CGRectMake(0.0, barHeight, width, MAX(0.0, bounds.size.height - barHeight));
 
     UIWindow *window = self.view.window;
     if (window != nil) {
