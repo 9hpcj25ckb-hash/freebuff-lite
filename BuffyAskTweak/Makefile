@@ -9,10 +9,15 @@ TWEAK_NAME = BuffyAsk
 
 BuffyAsk_FILES = BuffyAsk.xm
 BuffyAsk_CFLAGS = -fobjc-arc
+# SBUIController, SBApplication and SpringBoard are resolved at load time from
+# SpringBoard itself; dlopen loads Preferences.framework only when the app
+# hijack menu is shown.
+BuffyAsk_LDFLAGS = -Wl,-undefined,dynamic_lookup
 BuffyAsk_FRAMEWORKS = UIKit Foundation AudioToolbox
 BuffyAsk_LIBRARIES = substrate
 
-# Settings bundle (Settings > BuffyAsk): compose screen, GitHub settings, prompt topic.
+# Settings bundle (Settings > BuffyAsk): compose screen, GitHub settings, prompt
+# topic, app hijack switch and app picker.
 BUNDLE_NAME = BuffyAskPrefs
 
 BuffyAskPrefs_FILES = prefs/BuffyAskPrefs.m prefs/BuffyAskNet.m
