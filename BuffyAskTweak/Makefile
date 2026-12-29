@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = BuffyAsk
 
-BuffyAsk_FILES = BuffyAsk.xm
+BuffyAsk_FILES = BuffyAsk.xm BuffyAskOpenGuard.xm
 BuffyAsk_CFLAGS = -fobjc-arc
 # SBUIController, SBApplication and SpringBoard are resolved at load time from
 # SpringBoard itself; dlopen loads Preferences.framework only when the app
