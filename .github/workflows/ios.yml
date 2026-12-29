@@ -263,6 +263,12 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -I BuffyAskTweak/shared tools/test_hijack_logic.c -o "$RUNNER_TEMP/test_hijack_logic"
           "$RUNNER_TEMP/test_hijack_logic"
 
+      - name: Test compose media logic
+        run: |
+          set -euo pipefail
+          cc -std=c11 -Wall -Wextra -Werror -I BuffyAskTweak/shared tools/test_media_logic.c -o "$RUNNER_TEMP/test_media_logic"
+          "$RUNNER_TEMP/test_media_logic"
+
       - name: Test BuffyAsk deb
         run: |
           set -euo pipefail
@@ -279,12 +285,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="buffy-ask-tweak-v2.2"
+          TAG="buffy-ask-tweak-v2.3"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --target "${GITHUB_SHA}" \
-              --title "Buffy Ask Tweak v2.2 (App hijack + app picker)" \
-              --notes "Two-way Buffy chat for rootless iPadOS 17 (Dopamine / ElleKit), version 0.2.2. New in this release: App hijack with an app picker. Settings > BuffyAsk has a new App hijack section with a master switch (Turn on app hijack) and an Apps list of every installed app (App Store and system) with name, bundle id, icon and a search field. Turn on the switch next to an app: when you open that app, SpringBoard cancels the launch and shows the real BuffyAsk settings screen full screen with a Done button instead of the app. SpringBoard and Settings are protected and cannot be picked. If the menu cannot load, the app opens normally. Everything from v2.1 is unchanged: popups with option buttons and typed replies, compose screen with photo/video links, GitHub token/owner/repo with Test connection, ntfy prompt topic and the reply-box switch. Install the .deb with dpkg -i, then respring. Turn on the master switch, choose apps, close Settings and tap a chosen app." \
+              --title "Buffy Ask Tweak v2.3 (Above-dock menu + photo pick fix)" \
+              --notes "Two-way Buffy chat for rootless iPadOS 17 (Dopamine / ElleKit), version 0.2.3. Fixes in this release: (1) The app hijack menu is now a proper full-screen view. Its window sits above the iPad dock (UIWindowLevelAlert + 1), is full screen, opaque and takes all touches, so the dock no longer shows over the menu or covers the Done button. Done returns to the home screen cleanly. Icons in the dock for chosen apps open the same menu instead of the app. (2) Compose photo pick fix. A picked photo is loaded as the exact original item from Photos (PNG/JPEG/GIF as they are, HEIC converted to JPEG), Send waits while a picked item is loading, the page sits above the keyboard and its undo/redo/paste bar so Send to Buffy is visible and tappable, and the keyboard closes after a pick. Everything from v2.2 is unchanged: app hijack with the app picker, popups with option buttons and typed replies, compose screen with photo/video links, GitHub token/owner/repo with Test connection, ntfy prompt topic and the reply-box switch. Install the .deb with dpkg -i, then respring." \
               --latest=false
           fi
           gh release upload "$TAG" "$DEB_PATH" --clobber
