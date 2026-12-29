@@ -257,6 +257,12 @@ jobs:
           name: buffy-ask-deb
           path: dist
 
+      - name: Test app hijack logic
+        run: |
+          set -euo pipefail
+          cc -std=c11 -Wall -Wextra -Werror -I BuffyAskTweak/shared tools/test_hijack_logic.c -o "$RUNNER_TEMP/test_hijack_logic"
+          "$RUNNER_TEMP/test_hijack_logic"
+
       - name: Test BuffyAsk deb
         run: |
           set -euo pipefail
@@ -273,12 +279,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="buffy-ask-tweak-v2.1"
+          TAG="buffy-ask-tweak-v2.2"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --target "${GITHUB_SHA}" \
-              --title "Buffy Ask Tweak v2.1 (Settings fix)" \
-              --notes "Two-way Buffy chat for rootless iPadOS 17 (Dopamine / ElleKit), version 0.2.1. This release fixes the missing Settings entry in v2 (0.2.0): the PreferenceLoader entry now sets isController true and icon icon.png (PreferenceLoader needs isController to load the settings bundle as a controller screen), the bundle now has an icon, the bundle Info.plist has CFBundleSignature, and the deb depends on preferenceloader. Settings > BuffyAsk has the compose screen (text, image or video from Photos, uploaded to litterbox.catbox.moe 72h with catbox.moe fallback), GitHub token/owner/repo with Test connection, the ntfy prompt topic and the reply-box switch. Popup prompts with \"input\": true show a 'Type your own reply' field; option buttons still post to ntfy. Typed replies and compose messages create issues in 9hpcj25ckb-hash/pt-inbox. Install the .deb with dpkg -i, then respring. Open Settings and scroll down the Settings list to BuffyAsk." \
+              --title "Buffy Ask Tweak v2.2 (App hijack + app picker)" \
+              --notes "Two-way Buffy chat for rootless iPadOS 17 (Dopamine / ElleKit), version 0.2.2. New in this release: App hijack with an app picker. Settings > BuffyAsk has a new App hijack section with a master switch (Turn on app hijack) and an Apps list of every installed app (App Store and system) with name, bundle id, icon and a search field. Turn on the switch next to an app: when you open that app, SpringBoard cancels the launch and shows the real BuffyAsk settings screen full screen with a Done button instead of the app. SpringBoard and Settings are protected and cannot be picked. If the menu cannot load, the app opens normally. Everything from v2.1 is unchanged: popups with option buttons and typed replies, compose screen with photo/video links, GitHub token/owner/repo with Test connection, ntfy prompt topic and the reply-box switch. Install the .deb with dpkg -i, then respring. Turn on the master switch, choose apps, close Settings and tap a chosen app." \
               --latest=false
           fi
           gh release upload "$TAG" "$DEB_PATH" --clobber
