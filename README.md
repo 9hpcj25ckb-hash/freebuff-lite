@@ -7,7 +7,7 @@ two targets in one repository:
 | --- | --- | --- |
 | `FreebuffLite` | Web wrapper: shows freebuff.com/cloud in a WKWebView | `latest` → `freebuff-lite-unsigned.ipa` |
 | `FreebuffLiteNative` | Native SwiftUI client: talks to freebuff.com's workspace cloud API directly | `native-v3` → `freebuff-lite-native-unsigned.ipa` |
-| `BuffyAsk` tweak | Rootless SpringBoard tweak plus Settings bundle: two-way Buffy chat (popup with typed replies, compose screen, image/video links, GitHub wake-up) | `buffy-ask-tweak-v2.1` → `com.nirab.buffyasktweak_0.2.1_iphoneos-arm64.deb` |
+| `BuffyAsk` tweak | Rootless SpringBoard tweak plus Settings bundle: two-way Buffy chat (popup with typed replies, compose screen, image/video links, GitHub wake-up) and app hijack with an app picker | `buffy-ask-tweak-v2.2` → `com.nirab.buffyasktweak_0.2.2_iphoneos-arm64.deb` |
 
 The two apps are unsigned arm64 IPAs with a minimum of iOS 17.0, made for
 TrollStore Lite. No Apple developer account is needed.
@@ -17,8 +17,8 @@ TrollStore Lite. No Apple developer account is needed.
 A rootless Theos tweak injected into `com.apple.springboard` (package
 `com.nirab.buffyasktweak`) plus a settings bundle (`BuffyAskPrefs.bundle`) in
 the Settings app. It is for rootless jailbreaks (Dopamine, ElleKit, `/var/jb`).
-Version 0.2.1 is a full two-way chat with Buffy. It fixes the Settings entry
-that was missing in 0.2.0.
+Version 0.2.2 is a full two-way chat with Buffy plus app hijack: chosen apps
+do not open; SpringBoard shows the BuffyAsk settings screen instead.
 
 ### Popup (SpringBoard)
 
@@ -54,7 +54,7 @@ that was missing in 0.2.0.
     `catbox.moe` permanent (200 MB limit) if litterbox fails. Both are free and
     need no account.
   - A spinner and status text show load, upload and GitHub progress; the
-    result shows the issue link and the media link. The issue body is:
+    result shows the issue link and the media link. The issue body is
     first line `from: pt compose`, then the message text, then one
     `media: <url>` line per uploaded file.
 - **GitHub wake-up**: fine-grained token (secure field), owner
@@ -62,10 +62,44 @@ that was missing in 0.2.0.
   calls `GET /repos/{owner}/{repo}` and `GET /repos/{owner}/{repo}/issues?per_page=1`
   and reports the result on screen.
 - **Popups**: ntfy prompt topic and the "type your own reply" switch.
+- **App hijack**: master switch (**Turn on app hijack**), a search field and an
+  **Apps** list of every installed app (App Store and system) from Launch
+  Services (`LSApplicationWorkspace -allInstalledApplications`), sorted by
+  name, with icon, display name, bundle id and a switch on each row. System
+  apps tagged `hidden` and non-app bundle types are skipped. SpringBoard and
+  Settings show as **Protected** and have no switch.
 - **Save settings** stores everything in `NSUserDefaults` suite
   `com.nirab.buffyasktweak` (`/var/mobile/Library/Preferences/com.nirab.buffyasktweak.plist`).
   The tweak reads the token, owner, repo and switch for every popup right away,
   and picks up a new prompt topic within 20 seconds. No respring is needed.
+  App hijack switches save at once when tapped (keys `hijackEnabled` and
+  `hijackedBundleIDs`).
+
+### App hijack
+
+- Turn on **Turn on app hijack**, then turn on the switch next to an app.
+  Keys: `hijackEnabled` (BOOL) and `hijackedBundleIDs` (array of bundle ids)
+  in the `com.nirab.buffyasktweak` suite. Changes take effect at once; no
+  respring is needed.
+- When a chosen app is opened, the SpringBoard tweak hooks the launch paths
+  (`SBUIController -activateApplication:fromIcon:location:activationSettings:actions:`,
+  `SBApplication -icon:launchFromLocation:context:`,
+  `SBApplication -launchFromIcon:location:context:` and
+  `SpringBoard -launchApplicationWithIdentifier:suspended:`), cancels the
+  launch and shows the real BuffyAsk settings screen (the principal class of
+  `BuffyAskPrefs.bundle`, `BuffyAskPrefsListController`, the same controller
+  as Settings > BuffyAsk) full screen in its own window. It does not open the
+  Settings app.
+- A **Done** button closes the menu and returns to the home screen. The
+  feature can also be turned off inside the menu.
+- Safety: `com.apple.springboard` and `com.apple.Preferences` (Settings) are
+  never hijacked, even if they appear in the defaults list. Only the main
+  thread presents the menu. Every hook is wrapped in `@try/@catch`. If
+  `Preferences.framework` or `BuffyAskPrefs.bundle` cannot be loaded or the
+  menu cannot be shown, the launch is not cancelled and the app opens
+  normally.
+- The hijack rules are plain C in `BuffyAskTweak/shared/BuffyAskHijackCore.h`
+  so they run in the CI test `tools/test_hijack_logic.c` without a device.
 
 ### GitHub route
 
@@ -90,11 +124,14 @@ connection**, then **Save settings**.
 
 ### Files and install
 
-- `BuffyAskTweak/BuffyAsk.xm` (SpringBoard tweak, includes `BuffyAskListener.inc`)
-- `BuffyAskTweak/prefs/BuffyAskPrefs.m`, `BuffyAskNet.h/.m` (settings bundle)
+- `BuffyAskTweak/BuffyAsk.xm` (SpringBoard tweak, includes `BuffyAskListener.inc` and `BuffyAskHijack.inc`, plus the app hijack hooks)
+- `BuffyAskTweak/BuffyAskHijack.inc` (hijack menu presenter: loads `Preferences.framework` and `BuffyAskPrefs.bundle` on demand)
+- `BuffyAskTweak/shared/BuffyAskHijackCore.h` (hijack and app-list filter rules, plain C)
+- `BuffyAskTweak/prefs/BuffyAskPrefs.m`, `BuffyAskNet.h/.m` (settings bundle: compose, GitHub, popups, app hijack and app picker)
 - `BuffyAskTweak/prefs/Resources/Info.plist`, `icon.png`, `icon@2x.png`, `icon@3x.png`
 - `BuffyAskTweak/layout/Library/PreferenceLoader/Preferences/BuffyAsk.plist`
 - `tools/test_ask_package.py` (deb checks, also run in CI)
+- `tools/test_hijack_logic.c` (app hijack rule checks, compiled and run in CI)
 
 The deb depends on `preferenceloader` (PreferenceLoader). The PreferenceLoader
 entry sets `isController = true`, `detail = BuffyAskPrefsListController` and
@@ -103,7 +140,7 @@ bundle as a controller screen, so no working BuffyAsk row appears in Settings.
 The bundle `Info.plist` has `NSPrincipalClass = BuffyAskPrefsListController`
 and carries the three icon files.
 
-Install on the iPad: `dpkg -i com.nirab.buffyasktweak_0.2.1_iphoneos-arm64.deb`
+Install on the iPad: `dpkg -i com.nirab.buffyasktweak_0.2.2_iphoneos-arm64.deb`
 (as root via SSH), then `killall -9 SpringBoard`. The deb installs the tweak
 under `/var/jb/Library/MobileSubstrate/DynamicLibraries/` (filter:
 `com.apple.springboard` only), the settings bundle under
@@ -246,15 +283,19 @@ runs two jobs:
   publishes it to release `native-v3` (`--latest=false`, so `latest` stays the
   web wrapper).
 
-The `buffy-ask-tweak` job installs Theos and the iOS 16.5 SDK, builds the
-rootless `BuffyAsk` tweak and its settings bundle (`make package
-FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless`), runs
-`tools/test_ask_package.py` on the built `.deb` (control fields, file list,
-SpringBoard-only filter, arm64 binaries, preference bundle plists, the
-PreferenceLoader entry keys (`isController`, `icon`), bundle icons, embedded
-strings), and publishes the `.deb` to release `buffy-ask-tweak-v2.1`
-(`--latest=false`). The app jobs skip pushes of `buffy-*` tags so a tweak
-release holds only its `.deb`.
+The `buffy-ask-tweak` job runs on `macos-15-intel` with GNU make and xz from
+Homebrew, a prebuilt Procursus `ldid` and Theos with the iOS 16.5 SDK. It
+builds the rootless `BuffyAsk` tweak and its settings bundle (`make package
+FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless`) and uploads the `.deb` as an
+artifact. The `buffy-ask-test` job runs on `ubuntu-latest`, downloads the
+artifact, compiles and runs `tools/test_hijack_logic.c` (hijack rules and app
+picker filter), runs `tools/test_ask_package.py` on the `.deb` (control
+fields, file list, SpringBoard-only filter, arm64 binaries, preference bundle
+plists, the PreferenceLoader entry keys (`isController`, `icon`), bundle
+icons, embedded endpoints, hook selectors and app picker strings), and
+publishes the `.deb` to release `buffy-ask-tweak-v2.2` (`--latest=false`).
+The app jobs skip pushes of `buffy-*` tags so a tweak release holds only its
+`.deb`.
 
 To build on a Mac: run `xcodegen generate`, then open
 `FreebuffLite.xcodeproj` and use the `FreebuffLiteNative` scheme. For the
