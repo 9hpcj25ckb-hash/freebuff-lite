@@ -296,3 +296,17 @@
     [self refreshComposeControls];
 }
 
+- (void)clearPickedMedia {
+    if (_mediaFileURL) {
+        [[NSFileManager defaultManager] removeItemAtURL:_mediaFileURL error:NULL];
+    }
+    _mediaFileURL = nil;
+    _mediaFilename = nil;
+    _mediaMIME = nil;
+    _uploadedURL = nil;
+    _mediaLoading = NO;
+    _mediaLabel.text = @"No media picked.";
+    _mediaLabel.textColor = [UIColor secondaryLabelColor];
+    [self refreshComposeControls];
+}
+
