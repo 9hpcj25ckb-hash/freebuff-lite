@@ -61,6 +61,18 @@
 @implementation BuffyAskAppSwitch
 @end
 
+// One picked image or video of the compose screen (up to 50 per pick).
+@interface BuffyAskMediaItem : NSObject
+@property (nonatomic, copy) NSString *filePath;
+@property (nonatomic, copy) NSString *filename;
+@property (nonatomic, copy) NSString *mimeType;
+@property (nonatomic, copy) NSString *summary;
+@property (nonatomic, copy) NSString *uploadedURL;
+@end
+
+@implementation BuffyAskMediaItem
+@end
+
 @interface BuffyAskPrefsListController : PSListController <PHPickerViewControllerDelegate, UITextViewDelegate, UITextFieldDelegate>
 @end
 
@@ -128,6 +140,7 @@ static UIImage *BAApplicationIcon(NSString *bundleID, NSString *name) {
     UILabel *_composePlaceholder;
     UIButton *_pickButton;
     UILabel *_mediaLabel;
+    UIStackView *_mediaListStack;
     UIButton *_sendButton;
     UIActivityIndicatorView *_composeSpinner;
     UILabel *_composeStatusLabel;
@@ -156,10 +169,10 @@ static UIImage *BAApplicationIcon(NSString *bundleID, NSString *name) {
     BOOL _appsLoading;
 
     NSUserDefaults *_defaults;
-    NSURL *_mediaFileURL;
-    NSString *_mediaFilename;
-    NSString *_mediaMIME;
-    NSString *_uploadedURL;
+    NSMutableArray<BuffyAskMediaItem *> *_mediaItems;
+    NSMutableArray<NSString *> *_loadFailures;     // "media failed: ..." lines of items that could not be loaded
+    NSMutableArray<NSString *> *_uploadFailures;   // "media failed: ..." lines of items that failed to upload
+    NSUInteger _pendingLoads;
     BOOL _composeBusy;
     BOOL _mediaLoading;
     NSUInteger _pickToken;
@@ -175,6 +188,9 @@ static UIImage *BAApplicationIcon(NSString *bundleID, NSString *name) {
     _defaults = [[NSUserDefaults alloc] initWithSuiteName:BA_DEFAULTS_SUITE];
     _hijackedIDs = [NSMutableSet set];
     _appIconCache = [NSMutableDictionary dictionary];
+    _mediaItems = [NSMutableArray array];
+    _loadFailures = [NSMutableArray array];
+    _uploadFailures = [NSMutableArray array];
     [self buildInterface];
     [self loadSettings];
     [self refreshComposeControls];
@@ -183,8 +199,8 @@ static UIImage *BAApplicationIcon(NSString *bundleID, NSString *name) {
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    if (_mediaFileURL) {
-        [[NSFileManager defaultManager] removeItemAtURL:_mediaFileURL error:NULL];
+    for (BuffyAskMediaItem *item in _mediaItems) {
+        if (item.filePath.length > 0) [[NSFileManager defaultManager] removeItemAtPath:item.filePath error:NULL];
     }
 }
 
@@ -327,7 +343,7 @@ static UIImage *BAApplicationIcon(NSString *bundleID, NSString *name) {
 
     // ---- Compose ----
     [stack addArrangedSubview:[self headerLabel:@"Message Buffy"]];
-    [stack addArrangedSubview:[self hintLabel:@"Send Buffy a message any time. It arrives as a GitHub issue in pt-inbox and wakes Buffy. You can add one image or video."]];
+    [stack addArrangedSubview:[self hintLabel:@"Send Buffy a message any time. It arrives as a GitHub issue in pt-inbox and wakes Buffy. You can add up to 50 images or videos at once."]];
 
     _composeView = [[UITextView alloc] init];
     _composeView.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
@@ -355,13 +371,18 @@ static UIImage *BAApplicationIcon(NSString *bundleID, NSString *name) {
         [_composePlaceholder.topAnchor constraintEqualToAnchor:_composeView.topAnchor constant:10.0],
     ]];
 
-    _pickButton = [self buttonWithTitle:@"Pick image or video from Photos" primary:NO action:@selector(pickTapped)];
+    _pickButton = [self buttonWithTitle:@"Pick up to 50 images or videos from Photos" primary:NO action:@selector(pickTapped)];
     [stack addArrangedSubview:_pickButton];
 
     _mediaLabel = [self statusLabel];
     _mediaLabel.text = @"No media picked.";
     _mediaLabel.textColor = [UIColor secondaryLabelColor];
     [stack addArrangedSubview:_mediaLabel];
+
+    _mediaListStack = [[UIStackView alloc] init];
+    _mediaListStack.axis = UILayoutConstraintAxisVertical;
+    _mediaListStack.spacing = 6.0;
+    [stack addArrangedSubview:_mediaListStack];
 
     _sendButton = [self buttonWithTitle:@"Send to Buffy" primary:YES action:@selector(sendTapped)];
     [stack addArrangedSubview:_sendButton];
@@ -419,7 +440,7 @@ static UIImage *BAApplicationIcon(NSString *bundleID, NSString *name) {
     hijackSwitchRow.alignment = UIStackViewAlignmentCenter;
     hijackSwitchRow.spacing = 12.0;
     [stack addArrangedSubview:hijackSwitchRow];
-    [stack addArrangedSubview:[self hintLabel:@"SpringBoard and Settings (this app) are protected and cannot be picked. The Done button closes the hijack menu. If the menu cannot load, the app opens normally."]];
+    [stack addArrangedSubview:[self hintLabel:@"SpringBoard and Settings (this app) are protected and cannot be picked. Done (or the red close button when the menu opens as a window) closes the hijack menu. If the menu cannot load, the app opens normally."]];
 
     [stack addArrangedSubview:[self headerLabel:@"Apps"]];
     _appListStatusLabel = [self hintLabel:@"Loading installed apps..."];
