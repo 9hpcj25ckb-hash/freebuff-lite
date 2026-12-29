@@ -1,4 +1,4 @@
-// BuffyAsk.xm  (v2)
+// BuffyAsk.xm  (v2.2)
 //
 // Rootless SpringBoard tweak (Dopamine / ElleKit / MobileSubstrate).
 // It listens on the ntfy.sh prompt topic and shows a native UIAlertController
@@ -7,6 +7,8 @@
 //   - Option buttons post back to the ntfy.sh reply topic (as in v1).
 //   - Typed replies and messages from the compose screen (Settings > BuffyAsk)
 //     create an issue in the GitHub repo set in Settings, which wakes Buffy.
+//   - App hijack (v2.2): chosen apps do not open; SpringBoard shows the
+//     BuffyAsk settings screen instead (see BuffyAskHijack.inc).
 //
 // Settings are shared with the preference bundle through the NSUserDefaults
 // suite "com.nirab.buffyasktweak".
@@ -603,6 +605,73 @@ static void BAGitHubCreateIssue(NSString *token, NSString *owner, NSString *repo
 @end
 
 #include "BuffyAskListener.inc"
+#include "BuffyAskHijack.inc"
+
+#pragma mark - App hijack hooks
+
+// Every hook calls the same decision function (BAHijackInterceptLaunch). It is
+// safe when more than one of them fires for one tap: the menu opens once and
+// later calls are blocked while it is on screen. When the menu cannot be shown
+// the decision returns NO and %orig runs, so the app opens normally.
+
+@interface NSObject (BuffyAskHijackBundleID)
+- (NSString *)bundleIdentifier;
+@end
+
+%hook SBUIController
+// Main entry for an app icon tap (home screen, folders, App Library): iOS 11-17.
+- (void)activateApplication:(id)application fromIcon:(id)fromIcon location:(long long)location activationSettings:(id)activationSettings actions:(id)actions {
+    NSString *bundleID = nil;
+    @try {
+        if ([application respondsToSelector:@selector(bundleIdentifier)]) {
+            bundleID = [application bundleIdentifier];
+        }
+    } @catch (NSException *exception) {
+        bundleID = nil;
+    }
+    if (BAHijackInterceptLaunch(bundleID)) return;
+    %orig;
+}
+%end
+
+%hook SBApplication
+// Icon launch delegate: return NO to cancel the launch.
+- (bool)icon:(id)icon launchFromLocation:(id)location context:(id)context {
+    NSString *bundleID = nil;
+    @try {
+        if ([self respondsToSelector:@selector(bundleIdentifier)]) {
+            bundleID = [self bundleIdentifier];
+        }
+    } @catch (NSException *exception) {
+        bundleID = nil;
+    }
+    if (BAHijackInterceptLaunch(bundleID)) return NO;
+    return %orig;
+}
+
+// App-level launch entry (also reached from Spotlight and widget launches).
+- (void)launchFromIcon:(id)icon location:(id)location context:(id)context {
+    NSString *bundleID = nil;
+    @try {
+        if ([self respondsToSelector:@selector(bundleIdentifier)]) {
+            bundleID = [self bundleIdentifier];
+        }
+    } @catch (NSException *exception) {
+        bundleID = nil;
+    }
+    if (BAHijackInterceptLaunch(bundleID)) return;
+    %orig;
+}
+%end
+
+%hook SpringBoard
+// Programmatic and URL launches: launchApplicationWithIdentifier:suspended:.
+- (bool)launchApplicationWithIdentifier:(id)identifier suspended:(bool)suspended {
+    NSString *bundleID = [identifier isKindOfClass:[NSString class]] ? (NSString *)identifier : nil;
+    if (BAHijackInterceptLaunch(bundleID)) return NO;
+    return %orig;
+}
+%end
 
 #pragma mark - Tweak entry point
 
@@ -618,6 +687,7 @@ static void BAGitHubCreateIssue(NSString *token, NSString *owner, NSString *repo
                 BASLog("label appearance setup failed: %{public}@", exception.reason ?: @"unknown");
             }
             BASLog("loaded");
+            BAHijackSetup();
             [[BuffyAskListener shared] start];
         });
     }
