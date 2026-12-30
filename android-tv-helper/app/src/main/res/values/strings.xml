@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TV Helper</string>
+    <string name="start">START</string>
+    <string name="stop">STOP</string>
+    <string name="stopped">Stopped</string>
+    <string name="hint">The random token is saved on this TV. When the tunnel connects, the public URL and token go to the ntfy topic.</string>
+</resources>
