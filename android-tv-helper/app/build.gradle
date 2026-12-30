@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.nirab.tvhelper'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.nirab.tvhelper"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    signingConfigs {
+        release {
+            storeFile file("../tv-helper.p12")
+            storePassword "tvhelper"
+            keyAlias "tvhelper"
+            keyPassword "tvhelper"
+            storeType "PKCS12"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    // Pure-Java SSH client (mwiede fork of JSch). No native libraries.
+    implementation 'com.github.mwiede:jsch:0.2.21'
+}
