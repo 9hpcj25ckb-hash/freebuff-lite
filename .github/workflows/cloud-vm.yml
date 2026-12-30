@@ -1,0 +1,109 @@
+name: Build Cloud VM unsigned IPA
+
+on:
+  push:
+    branches: [cloud-vm]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cloud-vm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate app icon
+        run: python3 CloudVM/tools/make_icon.py
+
+      - name: Generate Xcode project
+        working-directory: CloudVM
+        run: xcodegen generate
+
+      - name: Build app (unsigned)
+        working-directory: CloudVM
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project CloudVM.xcodeproj \
+            -scheme CloudVM \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build 2>&1 | tee ../cloud-vm-build.log
+
+      - name: Verify app bundle
+        run: |
+          exec > >(tee -a cloud-vm-build.log) 2>&1
+          set -euo pipefail
+          APP_PATH="CloudVM/build/Build/Products/Release-iphoneos/CloudVM.app"
+          test -d "$APP_PATH"
+          test -x "$APP_PATH/CloudVM"
+          lipo -info "$APP_PATH/CloudVM" | grep -q "arm64"
+          plutil -lint "$APP_PATH/Info.plist"
+          plutil -extract CFBundleIdentifier raw "$APP_PATH/Info.plist" | grep -qx "com.nirab.cloudvm"
+          plutil -extract CFBundleDisplayName raw "$APP_PATH/Info.plist" | grep -qx "Cloud VM"
+          plutil -extract NSCameraUsageDescription raw "$APP_PATH/Info.plist" >/dev/null
+          plutil -extract NSMicrophoneUsageDescription raw "$APP_PATH/Info.plist" >/dev/null
+          LC_ALL=C grep -aFq "https://cloud-vm.nirabkca.workers.dev/" "$APP_PATH/CloudVM"
+          echo "Bundle checks passed."
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="CloudVM/build/Build/Products/Release-iphoneos/CloudVM.app"
+          test -d "$APP_PATH"
+          rm -rf Payload cloud-vm-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -y cloud-vm-unsigned.ipa Payload
+          ls -lh cloud-vm-unsigned.ipa
+
+      - name: Publish GitHub release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="cloud-vm-v1"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --target "${GITHUB_SHA}" \
+              --title "Cloud VM v1" \
+              --notes-file CloudVM/RELEASE_NOTES.md \
+              --latest=false
+          fi
+          gh release upload "$TAG" cloud-vm-unsigned.ipa --clobber
+          echo "Published cloud-vm-unsigned.ipa to release ${TAG}"
+
+      - name: Save build log on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B cloud-vm-build-log
+          if [ ! -f cloud-vm-build.log ]; then echo "no build log" > cloud-vm-build.log; fi
+          git add -f cloud-vm-build.log
+          git commit -m "cloud vm build log" || true
+          git push --force origin cloud-vm-build-log
