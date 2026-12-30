@@ -4,5 +4,10 @@
     <string name="start">START</string>
     <string name="stop">STOP</string>
     <string name="stopped">Stopped</string>
-    <string name="hint">The random token is saved on this TV. When the tunnel connects, the public URL and token go to the ntfy topic.</string>
+    <string name="allow_overlay">Allow overlay</string>
+    <string name="enable_accessibility">Enable accessibility</string>
+    <string name="allow_capture">Allow screen capture</string>
+    <string name="hint">Press the three buttons once and allow each one. Then press START. The URL, token and permission states go to the ntfy topic.</string>
+    <string name="accessibility_label">TV Helper remote</string>
+    <string name="accessibility_desc">Lets TV Helper read the screen text and send remote-control keys requested by Buffy.</string>
 </resources>

@@ -9,7 +9,16 @@ import android.util.Log;
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!Intent.ACTION_BOOT_COMPLETED.equals(action)
+                && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
+        // A black dim layer never survives a reboot.
+        if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
+            Logs.add("boot completed");
+        } else {
+            Logs.add("package updated");
+        }
         if (!Prefs.isEnabled(context)) return;
         try {
             Intent i = new Intent(context, HelperService.class);
@@ -21,6 +30,7 @@ public class BootReceiver extends BroadcastReceiver {
             }
         } catch (Exception e) {
             Log.e("TVHelper", "Boot start failed", e);
+            Logs.add("boot/update start failed: " + e);
         }
     }
 }
