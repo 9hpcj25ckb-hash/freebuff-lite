@@ -48,8 +48,9 @@ and on other devices that use TrollStore.
 
 ## Build
 
-The build runs on GitHub Actions, on a macos-15 runner.
-See [.github/workflows/cloud-vm.yml](../.github/workflows/cloud-vm.yml).
+The build runs on GitHub Actions, on a macos-15-intel runner. XcodeGen comes
+from its prebuilt universal release, so no Homebrew is needed. See
+[.github/workflows/cloud-vm.yml](../.github/workflows/cloud-vm.yml).
 
 - A push to the `cloud-vm` branch or a manual run builds the app.
 - The workflow runs `xcodegen generate` in `CloudVM/`, then `xcodebuild` with
