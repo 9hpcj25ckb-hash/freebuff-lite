@@ -13,6 +13,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -20,24 +21,57 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Very small HTTP server on 127.0.0.1:8787.
- * GET/POST /run?cmd=... with header X-Token: <token>
- * Runs the command with sh -c in this app's uid and returns stdout+stderr as plain text.
+ * Every request needs the header X-Token: <token>.
+ * The request is handed to an ActionHandler (/run, /notify, /key, ...).
  */
 final class CmdServer {
     static final int PORT = 8787;
     private static final int MAX_OUTPUT = 512 * 1024;
     private static final long TIMEOUT_MS = 20000;
+    private static final int MAX_BODY = 256 * 1024;
+
+    interface ActionHandler {
+        Response handle(String method, String path, Map<String, String> query, String body);
+    }
+
+    static final class Response {
+        final int code;
+        final String contentType;
+        final byte[] body;
+
+        private Response(int code, String contentType, byte[] body) {
+            this.code = code;
+            this.contentType = contentType;
+            this.body = body == null ? new byte[0] : body;
+        }
+
+        static Response text(int code, String s) {
+            return new Response(code, "text/plain; charset=utf-8",
+                    (s == null ? "" : s).getBytes(StandardCharsets.UTF_8));
+        }
+
+        static Response html(int code, String s) {
+            return new Response(code, "text/html; charset=utf-8",
+                    (s == null ? "" : s).getBytes(StandardCharsets.UTF_8));
+        }
+
+        static Response png(byte[] b) {
+            return new Response(200, "image/png", b);
+        }
+    }
 
     private final String token;
     private final int port;
+    private final ActionHandler handler;
     private final AtomicInteger threadNo = new AtomicInteger();
     private volatile boolean running;
     private ServerSocket serverSocket;
     private Thread acceptThread;
 
-    CmdServer(String token, int port) {
+    CmdServer(String token, int port, ActionHandler handler) {
         this.token = token;
         this.port = port;
+        this.handler = handler;
     }
 
     void start() throws IOException {
@@ -80,8 +114,14 @@ final class CmdServer {
                 }, "cmd-conn-" + threadNo.incrementAndGet());
                 t.setDaemon(true);
                 t.start();
-            } catch (Exception e) {
+            } catch (IOException e) {
                 if (!running) return;
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException ie) {
+                    return;
+                }
+            } catch (Exception e) {
                 try {
                     Thread.sleep(100);
                 } catch (InterruptedException ie) {
@@ -104,42 +144,44 @@ final class CmdServer {
                 if (++count > 100) break;
                 int i = line.indexOf(':');
                 if (i > 0) {
-                    headers.put(line.substring(0, i).trim().toLowerCase(Locale.US), line.substring(i + 1).trim());
+                    headers.put(line.substring(0, i).trim().toLowerCase(Locale.US),
+                            line.substring(i + 1).trim());
                 }
             }
 
             String[] parts = requestLine.split(" ");
             if (parts.length < 2) {
-                respond(sock, 400, "Bad request\n");
+                respond(sock, Response.text(400, "Bad request\n"));
                 return;
             }
             String method = parts[0];
             String target = parts[1];
             String path = target;
-            String query = "";
+            String queryString = "";
             int q = target.indexOf('?');
             if (q >= 0) {
                 path = target.substring(0, q);
-                query = target.substring(q + 1);
+                queryString = target.substring(q + 1);
             }
 
-            String got = headers.get("x-token");
-            if (got == null || !MessageDigest.isEqual(
-                    got.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8))) {
-                respond(sock, 401, "Unauthorized\n");
-                return;
+            // /remote is opened by a browser, which cannot send headers: the handler
+            // checks the token query parameter for that page instead.
+            if (!"/remote".equals(path)) {
+                String got = headers.get("x-token");
+                if (got == null || !MessageDigest.isEqual(
+                        got.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8))) {
+                    respond(sock, Response.text(401,
+                            "Unauthorized. Send header X-Token: <token>. The token is shown in the TV Helper app.\n"));
+                    return;
+                }
             }
             if (!"GET".equals(method) && !"POST".equals(method)) {
-                respond(sock, 405, "Method not allowed. Use GET or POST.\n");
-                return;
-            }
-            if (!"/run".equals(path)) {
-                respond(sock, 404, "Not found. Use /run?cmd=...\n");
+                respond(sock, Response.text(405, "Method not allowed. Use GET or POST.\n"));
                 return;
             }
 
-            String cmd = param(query, "cmd");
-            if ((cmd == null || cmd.isEmpty()) && "POST".equals(method)) {
+            String body = "";
+            if ("POST".equals(method)) {
                 int len = 0;
                 String cl = headers.get("content-length");
                 if (cl != null) {
@@ -149,24 +191,22 @@ final class CmdServer {
                     }
                 }
                 if (len > 0) {
-                    byte[] body = readN(in, Math.min(len, 65536));
-                    String b = new String(body, StandardCharsets.UTF_8).trim();
-                    if (b.startsWith("cmd=")) {
-                        cmd = param(b, "cmd");
-                    } else if (!b.isEmpty()) {
-                        cmd = b;
-                    }
+                    body = new String(readN(in, Math.min(len, MAX_BODY)), StandardCharsets.UTF_8);
                 }
             }
-            if (cmd == null || cmd.isEmpty()) {
-                respond(sock, 400, "Missing cmd parameter\n");
-                return;
+
+            Map<String, String> query = parseQuery(queryString);
+            Response r;
+            try {
+                r = handler.handle(method, path, query, body);
+            } catch (Throwable t) {
+                r = Response.text(500, "Server error: " + t + "\n");
             }
-            String out = run(cmd);
-            respond(sock, 200, out);
+            if (r == null) r = Response.text(500, "Server error: empty response\n");
+            respond(sock, r);
         } catch (Exception e) {
             try {
-                respond(sock, 500, "Server error: " + e + "\n");
+                respond(sock, Response.text(500, "Server error: " + e + "\n"));
             } catch (Exception ignored) {
             }
         } finally {
@@ -177,21 +217,23 @@ final class CmdServer {
         }
     }
 
-    private static String param(String query, String name) {
-        if (query == null || query.isEmpty()) return null;
+    static Map<String, String> parseQuery(String query) {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        if (query == null || query.isEmpty()) return out;
         String[] pairs = query.split("&");
         for (String p : pairs) {
+            if (p.isEmpty()) continue;
             int eq = p.indexOf('=');
             String k = eq >= 0 ? p.substring(0, eq) : p;
-            if (!name.equals(k)) continue;
             String v = eq >= 0 ? p.substring(eq + 1) : "";
             try {
-                return URLDecoder.decode(v, "UTF-8");
-            } catch (Exception e) {
-                return v;
+                k = URLDecoder.decode(k, "UTF-8");
+                v = URLDecoder.decode(v, "UTF-8");
+            } catch (Exception ignored) {
             }
+            if (!k.isEmpty()) out.put(k, v);
         }
-        return null;
+        return out;
     }
 
     private static String readLine(InputStream in) throws IOException {
@@ -220,19 +262,20 @@ final class CmdServer {
         return out;
     }
 
-    private static void respond(Socket sock, int code, String text) throws IOException {
-        byte[] body = (text == null ? "" : text).getBytes(StandardCharsets.UTF_8);
+    private static void respond(Socket sock, Response r) throws IOException {
+        byte[] body = r.body;
         String reason;
-        switch (code) {
+        switch (r.code) {
             case 200: reason = "OK"; break;
             case 400: reason = "Bad Request"; break;
             case 401: reason = "Unauthorized"; break;
             case 404: reason = "Not Found"; break;
             case 405: reason = "Method Not Allowed"; break;
+            case 409: reason = "Conflict"; break;
             default: reason = "Error"; break;
         }
-        String head = "HTTP/1.1 " + code + " " + reason + "\r\n"
-                + "Content-Type: text/plain; charset=utf-8\r\n"
+        String head = "HTTP/1.1 " + r.code + " " + reason + "\r\n"
+                + "Content-Type: " + r.contentType + "\r\n"
                 + "Content-Length: " + body.length + "\r\n"
                 + "Cache-Control: no-store\r\n"
                 + "Connection: close\r\n\r\n";
@@ -242,6 +285,7 @@ final class CmdServer {
         out.flush();
     }
 
+    /** Runs a shell command with sh -c in the app uid. Same as v1. */
     static String run(String cmd) {
         Process p = null;
         final ByteArrayOutputStream buf = new ByteArrayOutputStream();
