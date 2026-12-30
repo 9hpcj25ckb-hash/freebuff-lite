@@ -56,21 +56,21 @@ jobs:
           set -euo pipefail
           APK="android-tv-helper/app/build/outputs/apk/release/app-release.apk"
           test -f "$APK"
-          cp "$APK" tv-helper.apk
-          ls -lh tv-helper.apk
+          cp "$APK" tv-helper-v2.apk
+          ls -lh tv-helper-v2.apk
 
       - name: Publish GitHub release asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="tv-helper-v1"
+          TAG="tv-helper-v2"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --target "${GITHUB_SHA}" \
-              --title "Android TV helper v1" \
-              --notes "Helper APK for Skyworth SWTV-21AE Android TV. Starts a local command server on 127.0.0.1:8787 and a reverse SSH tunnel to pinggy.io. The public URL and token are sent to the ntfy topic buffy_ntv_nirabkc77. Sideload only; self-signed." \
+              --title "Android TV helper v2" \
+              --notes "TV Helper v2 for Skyworth SWTV-21AE Android TV. Same package and signing key as v1, so it installs over v1 and keeps preferences. Adds on-screen banners, dimmer, accessibility remote + screen text, text input, app launcher, volume, screenshots, web remote at /remote, and /log. Command API and ntfy format stay compatible." \
               --latest=false
           fi
-          gh release upload "$TAG" tv-helper.apk --clobber
-          echo "Published tv-helper.apk to release ${TAG}"
+          gh release upload "$TAG" tv-helper-v2.apk --clobber
+          echo "Published tv-helper-v2.apk to release ${TAG}"
