@@ -114,7 +114,7 @@ def shop_fn():
         "tellraw @s " + rt(btn("§d[Temper Orbis Blade - 2 tokens]", "/function grove/shop/temper_blade"), " ",
                            btn("§d[Forge Warden's Edge - 4 tokens]", "/function grove/shop/forge_edge"), " ",
                            btn("§d[Grove Guide - free]", "/function grove/shop/buy_guide")),
-        "tellraw @s " + rt("§7Weapons replace your main-hand item. Forged blades arrive enchanted (glint). Trork Club unlocks §6Trork Slam§7, Kweebec Charm unlocks §aNature's Boon§7. Grove Stew and Swiftroot Bite work the moment you buy them.\n",
+        "tellraw @s " + rt("§7Weapons replace your main-hand item. Forged blades arrive enchanted (glint). Trork Club unlocks §6Trork Slam§7, Kweebec Charm unlocks §aNature's Boon§7. Grove Stew and Swiftroot Bite work the moment you buy them.\\n",
                            btn("§b[Skills]", "/function grove/skills"), " ", btn("§e[Menu]", "/function grove/menu")),
     ]
 
