@@ -25,7 +25,7 @@ sys.path.insert(0, HERE)
 import orbis_art as A          # noqa: E402
 import orbis_defs as D         # noqa: E402
 import orbis_funcs_b as F      # noqa: E402
-import validate_orbis as V     # noqa: E402
+import validate_orbis_b as V   # noqa: E402
 
 BUILD = os.path.join(BASE, "build")
 BP = os.path.join(BUILD, "OrbisGrove_BP")
