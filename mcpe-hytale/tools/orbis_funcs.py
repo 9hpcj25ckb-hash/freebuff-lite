@@ -81,23 +81,24 @@ HUD_Z2_BANNER = "§6[BOSS] §eThe Dune Wyrm §8- §fSlay the Wyrm to save the Ho
 
 # v1 had 124 command lines in tick.mcfunction. v1.1 and v1.2 must stay at or under that.
 TICK_LINE_BUDGET = 124
-TICK_EVERY_TICK_BUDGET = 70
+TICK_EVERY_TICK_BUDGET = 66
 
 # Sun Gate trigger position: quest step 3 players who walk up to the Sun Gate wake the Wyrm.
 SANDS_GATE_TRIGGER = "@a[scores={o_on=1,o_zq=3},x=106,y=101,z=0,r=5]"
 
 
 def tick_fn():
-    """v1.2 grove/tick: still at most 124 command lines (see TICK_LINE_BUDGET).
+    """v1.3 grove/tick: at most 124 command lines (see TICK_LINE_BUDGET) and every-tick lines at or
+    under v1.2's 66 (see TICK_EVERY_TICK_BUDGET).
 
-    Every-tick lines: 66. Slow-gated lines (selector contains o_slow=4, 1 of 4 ticks): 57.
-    Zone 2 sleep gate: 4 slow-gated lines compute per-player o_z2 / core o_zp from a position
-    check (x=86,y=101,z=0,r=38), and grove/sands/tick is called from ONE slow-gated line whose
-    selector requires o_zp=1. When no player is in zone 2, o_zp=0 and zero zone-2 lines run.
+    Sleep gates: ONE slow-gated line calls grove/gates, which computes per-player o_z2 / o_z3 / o_dg
+    (position checks for Howling Sands, Borea and the Sunken Hall) and core o_zp / o_z3p / o_dgp, then
+    calls grove/sands/tick, grove/borea/tick and grove/dungeon/tick only for an occupied region.
+    Zone 2, zone 3 and the dungeon never wake each other. When nothing is occupied, zero zone lines run.
     """
     t = []
     A = t.append
-    A("# Orbis Grove v1.2 - main tick function (runs every game tick)")
+    A("# Orbis Grove v1.3 - main tick function (runs every game tick)")
     A("# Line budget: keep this file at or under 124 command lines (same as v1 and v1.1).")
     A("scoreboard objectives add o_on dummy")
     A("scoreboard objectives add o_seen dummy")
@@ -106,8 +107,9 @@ def tick_fn():
     A("scoreboard players add @a o_on 0")
     A("")
     A("# First-join guide: short, shown once to players who have not started yet")
-    welcome = rt("§6§lORBIS GROVE §r§7- Emerald Grove + Howling Sands\n",
-                 "§fSave the grove, then cross to §6Howling Sands§f: talk to the §bSands Wayfinder§f at the grove gate (west, x -12) or type §a/function grove/travel/sands§f.\n",
+    welcome = rt("§6§lORBIS GROVE §r§7- Emerald Grove + Howling Sands + Borea\n",
+                 "§fSave the grove, then cross to §6Howling Sands§f (zone 2) or §bBorea§f (zone 3): talk to the §bSands Wayfinder§f at the grove gate (west, x -12), or type §a/function grove/travel/sands§f / §a/function grove/travel/borea§f.\n",
+                 "§7Borea holds the frost mobs, Yrsa's Frost Key quest and trader Skadi. The reworked §bSunken Hall§7 dungeon (zone 1) has 5 rooms: side chests, a key room, then 3 arena waves and Varthen.\n",
                  "§7Tap ", btn("§a[Begin Adventure]", "/function grove/start"),
                  " §7or type §a/function grove/start§7. ",
                  btn("§b[Field Guide]", "/function grove/guide"))
@@ -115,11 +117,11 @@ def tick_fn():
     A(ex1("@a[scores={o_on=0,o_seen=0}]", "scoreboard players set @s o_seen 1"))
     A("")
     A("# Per-player timers: skills, mining, prompt delay and HUD refresh")
-    for obj in ("o_cdslash", "o_cdslam", "o_cdboon", "o_cdmine", "o_prompt", "o_hud"):
+    for obj in ("o_cdslash", "o_cdslam", "o_cdboon", "o_cdmine", "o_cdrend", "o_prompt", "o_hud"):
         A("scoreboard players remove @a[scores={o_on=1}] %s 1" % obj)
     A("")
-    A("# Rescue players who wander far away from the Emerald Grove (zone-2 players have o_z2=1)")
-    A(ex1("@a[scores={o_on=1,o_z2=0},x=0,y=101,z=0,rm=72]", "tp @s 0 101 7 180 0"))
+    A("# Rescue players who wander far away from the Emerald Grove (zone-2/zone-3 players have o_z2=1 or o_z3=1)")
+    A(ex1("@a[scores={o_on=1,o_z2=0,o_z3=0},x=0,y=101,z=0,rm=72]", "tp @s 0 101 7 180 0"))
     A("")
     A("# Slow clock on the Grove Core: the slow block below runs once every 4 game ticks")
     A("scoreboard players remove @e[type=orbis:core] o_slow 1")
@@ -131,8 +133,6 @@ def tick_fn():
     A(core("", "execute @e[type=orbis:trork_scout] ~ ~ ~ scoreboard players add @e[type=orbis:core] o_cs 1"))
     A(core("", "scoreboard players set @s o_cb 0"))
     A(core("", "execute @e[type=orbis:trork_brute] ~ ~ ~ scoreboard players add @e[type=orbis:core] o_cb 1"))
-    A(core("", "scoreboard players set @s o_cboss 0"))
-    A(core("", "execute @e[type=orbis:varthen] ~ ~ ~ scoreboard players add @e[type=orbis:core] o_cboss 1"))
     A(core("", "scoreboard players set @s o_wb 0"))
     A(core("", "execute @e[type=orbis:wild_beast] ~ ~ ~ scoreboard players add @e[type=orbis:core] o_wb 1"))
     A(core("", "scoreboard players set @s o_cc 0"))
@@ -174,39 +174,10 @@ def tick_fn():
     A(core(q2c, q2 + "scoreboard players add @s o_coins 30"))
     A(core(q2c, q2 + "scoreboard players set @s o_quest 3"))
     A("")
-    A("# Boss adds: every 14 s (70 slow ticks x 4 game ticks) Varthen summons 2 Trork Scouts (cap: 4 adds)")
-    A(core("", "scoreboard players remove @s o_addcd 1"))
-    addc = "o_bact=1,o_addcd=..0,o_adds=..2"
-    A(core(addc, "summon orbis:trork_scout 33 101 -9"))
-    A(core(addc, "summon orbis:trork_scout 33 101 9"))
-    A(core(addc, "scoreboard players add @s o_adds 2"))
-    A(core("o_bact=1,o_addcd=..0", "scoreboard players set @s o_addcd 70"))
-    A("")
-    A("# Boss defeated: rewards for every player on quest 5 (named weapon + coins + tokens)")
-    bd = "o_bact=1,o_cboss=0"
-    p5 = "execute @a[scores={o_on=1,o_quest=5}] ~ ~ ~ "
-    A(core(bd, p5 + "title @s title §aVictory! §6Varthen has fallen!"))
-    A(core(bd, p5 + "tellraw @s " + rt("§a[Quest complete] §fVarthen, Grove Warden has fallen - the Emerald Grove is saved!\n§eRewards: §6+120 coins§7, §d+3 tokens§7, §fWarden's Edge §7(named sword in your main hand, enchanted), §c+3 Combat XP\n",
-                                       btn("§b[Skills]", "/function grove/skills"), " ", btn("§e[Menu]", "/function grove/menu"))))
-    A(core(bd, p5 + "scoreboard players add @s o_coins 120"))
-    A(core(bd, p5 + "scoreboard players add @s o_tokens 3"))
-    A(core(bd, p5 + "scoreboard players add @s o_cxp 3"))
-    A(core(bd, p5 + "replaceitem entity @s slot.weapon.mainhand 0 netherite_sword 1 0"))
-    A(core(bd, p5 + "enchant @s unbreaking 3"))
-    A(core(bd, p5 + "enchant @s sharpness 2"))
-    A(core(bd, p5 + "scoreboard players set @s o_quest 6"))
-    A(core(bd, "kill @e[type=orbis:trork_scout,x=40,y=101,z=0,r=22]"))
-    A(core(bd, "scoreboard players set @s o_adds 0"))
-    A(core(bd, "scoreboard players set @s o_bact 0"))
-    A("")
-    A("# --- ZONE-2 SLEEP GATE (position check, slow-gated): is any started player inside Howling Sands? ---")
-    A("# Howling Sands centre is (86,101,0), radius 38. o_z2 = per player (1 inside), o_zp = on the Grove Core (1 = occupied).")
-    A(core("", "execute @a[scores={o_on=1}] ~ ~ ~ scoreboard players set @s o_z2 0"))
-    A(core("", "scoreboard players set @a[scores={o_on=1},x=86,y=101,z=0,r=38] o_z2 1"))
-    A(core("", "scoreboard players set @s o_zp 0"))
-    A(core("", "execute @a[scores={o_on=1,o_z2=1}] ~ ~ ~ scoreboard players set @e[type=orbis:core] o_zp 1"))
-    A("# Zone 2 sleeps here: grove/sands/tick is only called when o_zp=1 (a player is in zone 2). Zero zone-2 lines run otherwise.")
-    A(core("o_zp=1", "function grove/sands/tick"))
+    A("# --- SLEEP GATES (slow-gated): zone 2 (Howling Sands), zone 3 (Borea) and the Sunken Hall dungeon ---")
+    A("# grove/gates recomputes per-player o_z2 / o_z3 / o_dg from position checks, sets core o_zp / o_z3p / o_dgp, then calls")
+    A("# grove/sands/tick, grove/borea/tick and grove/dungeon/tick only for an occupied region. One occupied zone never wakes another.")
+    A(core("", "function grove/gates"))
     A("")
     A("# Quest 3 -> 4: 8 Ember Shards collected")
     q3 = "@a[scores={o_on=1,o_quest=3,o_shards=8..}]"
@@ -215,34 +186,10 @@ def tick_fn():
     A(ex1(q3, "scoreboard players add @s o_coins 30"))
     A(ex1(q3, "scoreboard players set @s o_quest 4"))
     A("")
-    A("# Quest 4 -> 5: player reaches the hall trigger in front of the sealed gate")
+    A("# Quest 4 -> 5: player reaches the hall entrance (the reworked 5-room dungeon runs from grove/dungeon/tick; Varthen now guards the arena)")
     trig4 = "@a[scores={o_on=1,o_quest=4},x=25,y=101,z=0,r=4]"
-    A(ex1(trig4, "scoreboard players set @e[type=orbis:core] o_breq 1"))
-    A(ex1(trig4, "tellraw @s " + rt("§4The seal shatters! §fThe cracked gate opens and §4Varthen, Grove Warden §fawakens in the arena ahead.\n§7Tip: step away when he slams the ground, and use your skills!")))
+    A(ex1(trig4, "tellraw @s " + rt("§4The Sunken Hall seal breaks! §fCold air pours out. Clear the two side rooms and the key room (west wing) for the §bFrost Key§f, then open the arena door: §b3 waves§f rise before §4Varthen§f wakes.\n§7Tip: the dungeon sleeps when everyone leaves or falls; your key and chest flags stay.")))
     A(ex1(trig4, "scoreboard players set @s o_quest 5"))
-    A("# Quest 5 re-arm: if the boss is not active and a quest-5 player enters the hall, re-summon him")
-    A("execute @e[type=orbis:core,scores={o_bact=0}] ~ ~ ~ execute @a[scores={o_on=1,o_quest=5},x=25,y=101,z=0,r=5] ~ ~ ~ scoreboard players set @e[type=orbis:core] o_breq 1")
-    A("")
-    A("# Boss request: open the sealed gate and summon Varthen")
-    req = "@e[type=orbis:core,scores={o_breq=1,o_bact=0}]"
-    A(ex1(req, "fill 30 101 -1 30 102 1 air"))
-    A(ex1(req, "summon orbis:varthen 40 101 0"))
-    A(ex1(req, "scoreboard players set @e[type=orbis:varthen] o_aoecd 100"))
-    A(ex1(req, "execute @e[type=orbis:varthen] ~ ~ ~ title @a[r=32,scores={o_on=1,o_z2=0}] title §4Varthen, Grove Warden §7- the Grove Warden awakens"))
-    A(ex1(req, "scoreboard players set @s o_adds 0"))
-    A(ex1(req, "scoreboard players set @s o_addcd 70"))
-    A(ex1(req, "scoreboard players set @s o_bact 1"))
-    A("# Clear the request flag only after the boss is marked active")
-    A(ex1("@e[type=orbis:core,scores={o_breq=1,o_bact=1}]", "scoreboard players set @s o_breq 0"))
-    A("")
-    A("# Boss AoE (Varthen): every 7 s he slams the ground (damage in a 5-block radius)")
-    A("scoreboard players remove @e[type=orbis:varthen] o_aoecd 1")
-    aoe = "@e[type=orbis:varthen,scores={o_aoecd=..0}]"
-    A(ex1(aoe, "tellraw @a[r=16] " + rt("§4Varthen slams the ground! §7Step back from the 5-block burst!")))
-    A(ex1(aoe, "playsound mob.ravager.roar @a[r=24] ~ ~ ~ 1 0.9"))
-    A(ex1(aoe, "effect @a[r=5] instant_damage 1 0 true"))
-    A(ex1(aoe, "particle minecraft:explosion_manual ~ ~1 ~"))
-    A(ex1(aoe, "scoreboard players set @s o_aoecd 140"))
     A("")
     A("# Combat level up: 5 Combat XP per level")
     cx = "@a[scores={o_on=1,o_cxp=5..}]"
@@ -258,11 +205,11 @@ def tick_fn():
     A("# HUD actionbar (refreshed every 10 ticks for started players in zone 1: o_z2=0).")
     A("# The hunt line overrides the quest step while a hunt is active; zone-2 HUD lines live in grove/sands/tick and skip while o_hunt=1.")
     for q in range(1, 7):
-        sel = "@a[scores={o_on=1,o_hud=..0,o_z2=0,o_quest=%d}]" % q
+        sel = "@a[scores={o_on=1,o_hud=..0,o_z2=0,o_z3=0,o_dg=0,o_quest=%d}]" % q
         A(ex1(sel, "titleraw @s actionbar " + rt(*(HUD_PREFIX + HUD_TEXT[q]))))
     A(ex1("@a[scores={o_on=1,o_hud=..0,o_hunt=1}]", "titleraw @s actionbar " + rt(*(HUD_PREFIX + HUNT_HUD))))
     A("# Boss banner (1.18.12 has no boss bar command): refreshed with the HUD while Varthen lives (zone 1 players only)")
-    A("execute @e[type=orbis:varthen] ~ ~ ~ execute @a[scores={o_on=1,o_hud=..0,o_z2=0},r=40] ~ ~ ~ title @s actionbar §4[BOSS] §cVarthen, Grove Warden §8- §fSlay the Warden to save the grove!")
+    A("execute @e[type=orbis:varthen] ~ ~ ~ execute @a[scores={o_on=1,o_hud=..0,o_z2=0,o_z3=0,o_dg=0},r=40] ~ ~ ~ title @s actionbar §4[BOSS] §cVarthen, Grove Warden §8- §fSlay the Warden to save the grove!")
     A("scoreboard players set @a[scores={o_on=1,o_hud=..0}] o_hud 10")
     A("")
     A("# Proximity prompts (repeat every 8 s while a started player stands nearby)")
@@ -277,8 +224,9 @@ def tick_fn():
          rt("§aKweebec Scout §7watches the treeline. ", btn("§a[Talk to Scout]", "/function grove/npc/scout"),
             " §8(/function grove/npc/scout)")),
         ("@a[scores={o_on=1,o_prompt=..0},x=-12,y=101,z=-3,r=3]",
-         rt("§6Sands Wayfinder §7marks the road to §eHowling Sands§7 (zone 2). ",
+         rt("§6Sands Wayfinder §7marks the road to §eHowling Sands§7 (zone 2) and §bBorea§7 (zone 3). ",
             btn("§6[Travel: Howling Sands]", "/function grove/travel/sands"), " ",
+            btn("§b[Travel: Borea]", "/function grove/travel/borea"), " ",
             btn("§d[Field Guide]", "/function grove/guide"), " §8(/function grove/travel/sands)")),
     ]
     for sel, msg in prompts:
