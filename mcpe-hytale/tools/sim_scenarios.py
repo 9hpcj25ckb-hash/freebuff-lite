@@ -3,6 +3,7 @@
 Imported by sim_orbis.py (dev test harness, not part of the addon).
 """
 from sim_core import Sim, P
+from sim_frost import slow
 
 
 def scenario_rearm_and_reset():
@@ -32,14 +33,36 @@ def scenario_rearm_and_reset():
     sim.check(P(a, "o_quest") == 4 and P(b, "o_quest") == 4, "both q4")
     a["pos"] = [25.0, 101.0, 0.0]
     sim.tick(1)
-    sim.check(P(a, "o_quest") == 5 and sim.world["boss_summoned"] == 1, "A triggered boss once")
+    sim.check(P(a, "o_quest") == 5 and len(sim.by_type("orbis:varthen")) == 0, "A reached quest 5 at the hall entrance (v1.3: key + 3 waves gate the boss)")
     b["pos"] = [26.0, 101.0, 0.0]
     sim.tick(2)
-    sim.check(P(b, "o_quest") == 5 and sim.world["boss_summoned"] == 1, "B joins quest 5 without resummoning boss")
+    sim.check(P(b, "o_quest") == 5, "B joins quest 5 at the hall")
+    slow(sim)  # activation: one shared dungeon for both players
+    core = sim.by_type("orbis:core")[0]
+    sim.check(P(core, "o_dgact") == 1 and P(a, "o_dg") == 1 and P(b, "o_dg") == 1, "shared dungeon active for both players")
+    slow(sim)
+    for e in [x for x in sim.entities if "orbis_dkey" in x["tags"]]:
+        sim.entities.remove(e)
+    slow(sim)
+    sim.check(P(a, "o_fkey") == 1 and P(b, "o_fkey") == 1, "both players get the Frost Key from the key room")
+    a["pos"] = [28.0, 101.0, 0.0]
+    b["pos"] = [28.0, 101.0, 1.0]
+    sim.run_fn("grove/dungeon/door", a)
+    sim.check(sim.world["gate_open"] and P(core, "o_door") == 1, "A opens the arena door with the Frost Key")
+    for wave in (1, 2, 3):
+        slow(sim)
+        adds = [x for x in sim.entities if "orbis_dadd" in x["tags"]]
+        sim.check(P(core, "o_dwv") == wave and len(adds) > 0, "multiplayer wave %d spawned (dwv %s, adds %d)" % (wave, P(core, "o_dwv"), len(adds)))
+        for e in adds:
+            sim.entities.remove(e)
+    slow(sim)
+    sim.check(len(sim.by_type("orbis:varthen")) == 1 and sim.world["boss_summoned"] == 1, "one Varthen summoned for both players")
     sim.entities.remove(sim.by_type("orbis:varthen")[0])
-    sim.tick(6)
+    slow(sim)
     sim.check(P(a, "o_quest") == 6 and P(b, "o_quest") == 6, "both q6 after boss dies")
     sim.check(P(a, "o_tokens") == 5 and P(b, "o_tokens") == 5, "both got tokens 5")
+    sim.check(P(a, "o_wh") == 1 and P(b, "o_wh") == 1, "both got 1 Warden's Heart")
+    sim.check(sim.world["setblocks"].get((44, 101, 0)) == "chest", "final chest placed once for both")
 
     sim2 = Sim()
     p = sim2.mk_player("Solo", [0.0, 64.0, 0.0])
@@ -53,15 +76,39 @@ def scenario_rearm_and_reset():
     sim2.tick(6)
     sim2.check(P(p, "o_quest") == 4, "solo q4")
     p["pos"] = [25.0, 101.0, 0.0]
-    sim2.tick(1)
-    sim2.check(P(p, "o_quest") == 5 and sim2.world["gate_open"] and len(sim2.by_type("orbis:varthen")) == 1, "solo q5 boss up")
+    slow(sim2)
+    core2 = sim2.by_type("orbis:core")[0]
+    sim2.check(P(p, "o_quest") == 5 and P(core2, "o_dgact") == 1 and len(sim2.by_type("orbis:varthen")) == 0, "solo q5: dungeon packs spawned, door sealed, boss asleep")
+    slow(sim2)
+    for e in [x for x in sim2.entities if "orbis_dkey" in x["tags"]]:
+        sim2.entities.remove(e)
+    slow(sim2)
+    p["pos"] = [28.0, 101.0, 0.0]
+    sim2.run_fn("grove/dungeon/door", p)
+    sim2.check(sim2.world["gate_open"], "solo: Frost Key from the key room opens the door")
+    for wave in (1, 2, 3):
+        slow(sim2)
+        for e in [x for x in sim2.entities if "orbis_dadd" in x["tags"]]:
+            sim2.entities.remove(e)
+    slow(sim2)
+    sim2.check(P(p, "o_quest") == 5 and len(sim2.by_type("orbis:varthen")) == 1, "solo: Varthen wakes after 3 waves")
     sim2.run_fn("grove/start", p)
     sim2.check(P(p, "o_quest") == 5 and P(p, "o_coins") == 80 and P(p, "o_tokens") == 2, "progress kept after restart at q5")
     sim2.check(not sim2.world["gate_open"] and len(sim2.by_type("orbis:varthen")) == 0, "restart reseals gate, boss gone")
     p["pos"] = [25.0, 101.0, 0.0]
-    sim2.tick(1)
-    sim2.check(sim2.world["gate_open"] and len(sim2.by_type("orbis:varthen")) == 1, "re-entering hall re-arms boss after restart")
-    sim2.tick(5)
+    slow(sim2)
+    core2 = sim2.by_type("orbis:core")[0]
+    sim2.check(P(core2, "o_dgact") == 1 and P(p, "o_fkey") == 1, "re-entering the hall re-arms the dungeon; the kept Frost Key survives restart")
+    p["pos"] = [28.0, 101.0, 0.0]
+    sim2.run_fn("grove/dungeon/door", p)
+    sim2.check(sim2.world["gate_open"], "kept Frost Key opens the door after restart")
+    for wave in (1, 2, 3):
+        slow(sim2)
+        for e in [x for x in sim2.entities if "orbis_dadd" in x["tags"]]:
+            sim2.entities.remove(e)
+    slow(sim2)
+    sim2.check(len(sim2.by_type("orbis:varthen")) == 1, "boss summoned once after restart")
+    slow(sim2)
     sim2.check(len(sim2.by_type("orbis:varthen")) == 1, "boss not duplicated while active")
     sim2.run_fn("grove/reset", p)
     sim2.check(P(p, "o_on") == 0 and P(p, "o_quest") == 0 and not p["tags"], "reset clears on/quest/tags (tags now %s)" % sorted(p["tags"]))
