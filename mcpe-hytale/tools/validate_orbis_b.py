@@ -6,6 +6,10 @@ point used by build_orbis.py (python3 mcpe-hytale/tools/validate_orbis_b.py).
 """
 from validate_orbis import *  # noqa: F401,F403
 
+# v1 had 124 command lines in grove/tick; v1.1 must not add more per-tick work.
+TICK_LINE_BUDGET = 124
+CRITTER_IDS = {"orbis:grove_rabbit", "orbis:meadow_fowl", "orbis:sunscale_skink"}
+
 
 class Validator(Validator):  # noqa: F811
     def check_scoreboard(self, toks, where):
@@ -67,6 +71,13 @@ class Validator(Validator):  # noqa: F811
                 where = "%s:%d" % (rel, i)
                 self.check_cmd(line.strip(), where)
         self.stats["command_lines"] = lines_total
+        tick_src = os.path.join(fdir, "grove", "tick.mcfunction")
+        if os.path.exists(tick_src):
+            with open(tick_src, "r", encoding="utf-8") as f:
+                tick_lines = [l for l in f.read().splitlines() if l.strip() and not l.lstrip().startswith("#")]
+            self.stats["tick_command_lines"] = len(tick_lines)
+            if len(tick_lines) > TICK_LINE_BUDGET:
+                self.err("grove/tick has %d command lines; budget is %d (same as v1)" % (len(tick_lines), TICK_LINE_BUDGET))
         tick_path = os.path.join(fdir, "tick.json")
         if tick_path not in self.json_docs:
             self.err("BP/functions/tick.json missing or invalid")
@@ -250,7 +261,9 @@ class Validator(Validator):  # noqa: F811
                     self.err("lang missing entity name key for %s" % ident)
             modern = {"item.diamond_sword.name", "item.iron_axe.name", "item.golden_sword.name",
                       "item.netherite_sword.name", "item.gold_nugget.name", "item.blaze_powder.name",
-                      "item.nether_star.name"}
+                      "item.nether_star.name", "item.iron_sword.name", "item.book.name",
+                      "item.mushroom_stew.name", "item.cookie.name", "item.feather.name",
+                      "item.egg.name", "item.leather.name"}
             for k in sorted(modern):
                 if k not in keys:
                     self.err("lang missing item rename key %s" % k)
@@ -321,6 +334,16 @@ class Validator(Validator):  # noqa: F811
                                 flt = et.get("filters", {})
                                 if flt.get("test") != "is_family" or flt.get("subject") != "other":
                                     self.err("%s: entity_types filter must be is_family/other" % ident)
+            if ident in CRITTER_IDS:
+                if "minecraft:attack" in comps:
+                    self.err("%s: critter must not have an attack component" % ident)
+                if "minecraft:behavior.nearest_attackable_target" in comps or "minecraft:behavior.melee_attack" in comps:
+                    self.err("%s: critter must not have aggressive behaviours" % ident)
+                if "minecraft:loot" not in comps:
+                    self.err("%s: critter needs a loot table" % ident)
+                fams = comps.get("minecraft:type_family", {}).get("family", [])
+                if "critter" not in fams:
+                    self.err("%s: critter type_family must include 'critter'" % ident)
             loot = comps.get("minecraft:loot")
             if loot is not None:
                 table = loot.get("table", "")
@@ -357,21 +380,14 @@ class Validator(Validator):  # noqa: F811
             for g in doc.get("minecraft:geometry", []):
                 ident = g.get("description", {}).get("identifier")
                 geo_bones[ident] = {b.get("name") for b in g.get("bones", [])}
-        for aid, bones in self.rp_animations.items():
-            for prefix in ("geometry.orbis.",):
-                pass
-            kind = "beast" if "beast" in aid else "humanoid"
-            if kind == "humanoid":
-                ok_geo = ["geometry.orbis.elder", "geometry.orbis.trork_deserter", "geometry.orbis.kweebec_scout",
-                          "geometry.orbis.trork_scout", "geometry.orbis.trork_brute", "geometry.orbis.kweebec_guard",
-                          "geometry.orbis.varthen"]
-                for gid in ok_geo:
+        # every animation an entity uses must only move bones that its own geometry has
+        for ident, desc in self.rp_entities.items():
+            for _aname, aid in desc.get("animations", {}).items():
+                bones = self.rp_animations.get(aid, set())
+                for _gname, gid in desc.get("geometry", {}).items():
                     if gid in geo_bones and not bones.issubset(geo_bones[gid]):
-                        self.err("animation %s uses bones %s missing from %s" % (aid, sorted(bones - geo_bones[gid]), gid))
-            else:
-                gid = "geometry.orbis.wild_beast"
-                if gid in geo_bones and not bones.issubset(geo_bones[gid]):
-                    self.err("animation %s uses bones %s missing from %s" % (aid, sorted(bones - geo_bones[gid]), gid))
+                        self.err("%s: animation %s uses bones %s missing from %s"
+                                 % (ident, aid, sorted(bones - geo_bones[gid]), gid))
 
         # loot tables must only reference whitelisted vanilla items
         ldir = os.path.join(self.bp, "loot_tables")
@@ -467,8 +483,8 @@ def main(argv):
         zp = argv[3] if len(argv) >= 4 else None
     errors, stats = validate_build(bp, rp, zp)
     print("== Orbis Grove validation ==")
-    for k in ("json_files", "functions", "command_lines", "bp_entities", "client_entities", "item_textures",
-              "loot_tables", "lang_keys", "uuids"):
+    for k in ("json_files", "functions", "command_lines", "tick_command_lines", "bp_entities", "client_entities",
+              "item_textures", "loot_tables", "lang_keys", "uuids"):
         if k in stats:
             print("  %-16s %s" % (k + ":", stats[k]))
     if "used_commands" in stats:
