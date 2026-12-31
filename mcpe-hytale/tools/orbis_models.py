@@ -252,4 +252,130 @@ def build_entity_specs():
     ]
     specs["core"] = {"id": "orbis:core", "cubes": cubes, "bones": ["root"],
                      "pivots": {"root": [0, 0, 0]}, "tex_size": 16, "invisible": True}
+
+    # ---- v1.2 Howling Sands: 3 desert NPCs ----
+    # Sands Wayfinder (grove gate guide, desert explorer with wide-brim hat)
+    p = {"skin": "#b9764a", "eye": "#2b1c12", "mouth": "#4a2a18", "tunic": "#c9a45c",
+         "belt": "#2f6f8f", "buckle": "#f0d070", "stripe": [(1, 3, "#2f6f8f")],
+         "sleeve": "#b8893f", "hand": "#b9764a", "pants": "#7a5a34", "boots": "#3a2a1a"}
+    cubes = humanoid_cubes(p) + [
+        acc("hat", "head", [-5, 31.5, -5], [10, 1, 10], {"base": "#d9b46a"}),
+        acc("hat", "head", [-2.5, 32.5, -2.5], [5, 2, 5], {"base": "#b8893f", "pattern": "fur"}),
+        acc("sash", "body", [4, 15, -2], [2, 5, 5], {"base": "#2f6f8f"}),
+    ]
+    specs["sands_wayfinder"] = {"id": "orbis:sands_wayfinder", "cubes": cubes, "bones": HUM_BONES, "pivots": HUM_PIVOTS}
+
+    # Sandsage Nara (zone-2 quest giver: teal robe, gold trim, white headwrap)
+    p = {"skin": "#d09a6a", "eye": "#1f6a6a", "mouth": "#5a3a22", "tunic": "#1f8a8a",
+         "belt": "#e0b84a", "buckle": "#fff0a0", "stripe": [(2, 4, "#e0b84a")],
+         "sleeve": "#26a0a0", "hand": "#d09a6a", "pants": "#14606a", "boots": "#8a5a2b",
+         "hat_band": (0, 2, "#f2ead4")}
+    cubes = humanoid_cubes(p) + [
+        acc("wrap", "head", [-4, 32, -4], [8, 2, 8], {"base": "#f2ead4", "pattern": "fur"}),
+        acc("wrap", "head", [-2, 34, -2], [4, 2, 4], {"base": "#e0b84a"}),
+        acc("robe", "body", [-4.5, 0.5, -2.5], [9, 12, 5], {"base": "#1f8a8a", "bands": [(9, 12, "#e0b84a")]}),
+    ]
+    specs["sandsage_nara"] = {"id": "orbis:sandsage_nara", "cubes": cubes, "bones": HUM_BONES, "pivots": HUM_PIVOTS}
+
+    # Dune Trader Hakim (zone-2 trader: orange vest, red turban, trade pack)
+    p = {"skin": "#9a6a44", "eye": "#2a1a10", "mouth": "#3a2416", "tunic": "#d97a2a",
+         "belt": "#3a2a1a", "buckle": "#ffd24a", "stripe": [(2, 4, "#f2d27a")],
+         "sleeve": "#e8d8c0", "hand": "#9a6a44", "pants": "#8a5a2c", "boots": "#3a2a1a",
+         "brow": True}
+    cubes = humanoid_cubes(p) + [
+        acc("turban", "head", [-4, 32, -4], [8, 2, 8], {"base": "#b8402c", "pattern": "fur"}),
+        acc("turban", "head", [-2, 34, -2], [4, 2, 4], {"base": "#e0b84a"}),
+        acc("pack", "body", [-3, 13, 2], [6, 7, 3], {"base": "#7a5a2c", "bands": [(0, 2, "#2f8a8a")]}),
+    ]
+    specs["dune_trader"] = {"id": "orbis:dune_trader", "cubes": cubes, "bones": HUM_BONES, "pivots": HUM_PIVOTS}
+
+    # ---- Sand Skitter (fast ranged desert skitter: low body, stinger tail) ----
+    sk_bones = ["body", "head", "leg_fl", "leg_fr", "leg_bl", "leg_br", "tail"]
+    sk_pivots = {"body": [0, 4, 0], "head": [0, 4, -5], "leg_fl": [2, 2, -4],
+                 "leg_fr": [-2, 2, -4], "leg_bl": [2, 2, 3], "leg_br": [-2, 2, 3],
+                 "tail": [0, 5, 4]}
+    cubes = [
+        {"bone": "body", "origin": [-3, 2, -5], "size": [6, 4, 8], "share": "body",
+         "paint": {"base": "#d9a44a", "pattern": "rock", "bands": [(0, 1, "#8a5a1c")]}},
+        {"bone": "head", "origin": [-2.5, 2, -9], "size": [5, 4, 4], "share": "head",
+         "paint": {"base": "#e0b05a", "pattern": "rock",
+                   "face": {"eye": "#ff3a2a", "eye_w": 1, "mouth": "#5a2a12"}}},
+        {"bone": "head", "origin": [-1.5, 6, -8], "size": [3, 1, 2], "share": "crest",
+         "paint": {"base": "#e2603a"}},
+        {"bone": "leg_fl", "origin": [2, 0, -5], "size": [2, 2, 2], "share": "leg",
+         "paint": {"base": "#a86a2c"}},
+        {"bone": "leg_fr", "origin": [-4, 0, -5], "size": [2, 2, 2], "share": "leg",
+         "paint": {"base": "#a86a2c"}},
+        {"bone": "leg_bl", "origin": [2, 0, 2], "size": [2, 2, 2], "share": "leg",
+         "paint": {"base": "#a86a2c"}},
+        {"bone": "leg_br", "origin": [-4, 0, 2], "size": [2, 2, 2], "share": "leg",
+         "paint": {"base": "#a86a2c"}},
+        {"bone": "tail", "origin": [-1, 5, 3], "size": [2, 2, 5], "share": "tail",
+         "paint": {"base": "#c98a2e", "pattern": "rock"}},
+        {"bone": "tail", "origin": [-1, 7, 7], "size": [2, 3, 2], "share": "stinger",
+         "paint": {"base": "#b8402c"}},
+    ]
+    specs["sand_skitter"] = {"id": "orbis:sand_skitter", "cubes": cubes, "bones": sk_bones,
+                             "pivots": sk_pivots, "bounds": (0.9, 0.9, 0.35)}
+
+    # ---- Dune Brute (heavy armored desert brute) ----
+    p = {"skin": "#c68a4e", "eye": "#ffb03a", "eye_w": 2, "mouth": "#3a2210", "tunic": "#b8893f",
+         "belt": "#3a2a1a", "buckle": "#7fe0d0", "stripe": [(0, 3, "#d9c08a")],
+         "sleeve": "#c9a45c", "hand": "#c68a4e", "pants": "#8a6a3a", "boots": "#3a2a1a",
+         "brow": True}
+    cubes = humanoid_cubes(p) + _tusks(y=24, sh="tusk", h=3, color="#f2ead4") + [
+        acc("pauldron", "body", [4, 20, -3], [5, 4, 6], {"base": "#d9c08a", "pattern": "metal"}),
+        acc("pauldron", "body", [-9, 20, -3], [5, 4, 6], {"base": "#d9c08a", "pattern": "metal"}),
+        acc("crest", "head", [-1.5, 31, -7], [3, 3, 6], {"base": "#7fe0d0", "pattern": "metal"}),
+    ]
+    specs["dune_brute"] = {"id": "orbis:dune_brute", "cubes": cubes, "bones": HUM_BONES, "pivots": HUM_PIVOTS}
+
+    # ---- Dune Nomad (neutral tradeable desert nomad) ----
+    p = {"skin": "#8a5a38", "eye": "#2a1a10", "mouth": "#3a2216", "tunic": "#6a4a8a",
+         "belt": "#d9a44a", "buckle": "#f0d070", "stripe": [(1, 4, "#e8d8b0")],
+         "sleeve": "#7a5a9a", "hand": "#8a5a38", "pants": "#5a4028", "boots": "#2f2016"}
+    cubes = humanoid_cubes(p) + [
+        acc("turban", "head", [-4, 32, -4], [8, 2, 8], {"base": "#e8d8b0", "pattern": "fur"}),
+        acc("turban", "head", [-2, 34, -2], [4, 1, 4], {"base": "#d9a44a"}),
+        acc("scarf", "body", [-3, 20, -2.5], [6, 2, 5], {"base": "#d9a44a", "pattern": "fur"}),
+    ]
+    specs["dune_nomad"] = {"id": "orbis:dune_nomad", "cubes": cubes, "bones": HUM_BONES, "pivots": HUM_PIVOTS}
+
+    # ---- The Dune Wyrm (zone-2 boss: armored sand wyrm with horns and back spikes) ----
+    w_bones = ["body", "head", "leg_fl", "leg_fr", "leg_bl", "leg_br", "tail"]
+    w_pivots = {"body": [0, 10, 0], "head": [0, 11, -10], "leg_fl": [3, 6, -4],
+                "leg_fr": [-3, 6, -4], "leg_bl": [3, 6, 6], "leg_br": [-3, 6, 6],
+                "tail": [0, 9, 6]}
+    wyrm_paint = {"base": "#cfa85e", "pattern": "rock", "bands": [(1, 3, "#8a6a2c")]}
+    cubes = [
+        {"bone": "body", "origin": [-5, 6, -8], "size": [10, 8, 14], "share": "body",
+         "paint": {"base": "#cfa85e", "pattern": "rock", "bands": [(5, 7, "#8a6a2c")]}},
+        {"bone": "head", "origin": [-4, 8, -14], "size": [8, 7, 7], "share": "head",
+         "paint": {"base": "#d9b46a", "pattern": "rock",
+                   "face": {"eye": "#ffd23f", "eye_w": 2, "mouth": "#4a2a12", "brow": True}}},
+        {"bone": "head", "origin": [-3, 15, -12], "size": [2, 4, 2], "share": "horn",
+         "paint": {"base": "#f2ead4"}},
+        {"bone": "head", "origin": [1, 15, -12], "size": [2, 4, 2], "share": "horn",
+         "paint": {"base": "#f2ead4"}},
+        {"bone": "body", "origin": [-2.5, 10, -9], "size": [5, 5, 5], "share": "neck",
+         "paint": {"base": "#b8893f", "pattern": "rock"}},
+        {"bone": "body", "origin": [-1, 14, -4], "size": [2, 3, 2], "share": "spike",
+         "paint": {"base": "#b8402c"}},
+        {"bone": "body", "origin": [-1, 14, 0], "size": [2, 3, 2], "share": "spike",
+         "paint": {"base": "#b8402c"}},
+        {"bone": "body", "origin": [-1, 14, 4], "size": [2, 3, 2], "share": "spike",
+         "paint": {"base": "#b8402c"}},
+        {"bone": "tail", "origin": [-2.5, 7, 6], "size": [5, 5, 10], "share": "tail",
+         "paint": {"base": "#c9a45c", "pattern": "rock"}},
+        {"bone": "leg_fl", "origin": [1, 0, -6], "size": [4, 5, 4], "share": "leg",
+         "paint": {"base": "#a87e3c", "pattern": "rock", "bands": [(3, 5, "#f2ead4")]}},
+        {"bone": "leg_fr", "origin": [-5, 0, -6], "size": [4, 5, 4], "share": "leg",
+         "paint": {"base": "#a87e3c", "pattern": "rock", "bands": [(3, 5, "#f2ead4")]}},
+        {"bone": "leg_bl", "origin": [1, 0, 4], "size": [4, 5, 4], "share": "leg",
+         "paint": {"base": "#a87e3c", "pattern": "rock", "bands": [(3, 5, "#f2ead4")]}},
+        {"bone": "leg_br", "origin": [-5, 0, 4], "size": [4, 5, 4], "share": "leg",
+         "paint": {"base": "#a87e3c", "pattern": "rock", "bands": [(3, 5, "#f2ead4")]}},
+    ]
+    specs["sand_wyrm"] = {"id": "orbis:sand_wyrm", "cubes": cubes, "bones": w_bones,
+                          "pivots": w_pivots, "bounds": (2.2, 1.8, 0.9)}
     return specs

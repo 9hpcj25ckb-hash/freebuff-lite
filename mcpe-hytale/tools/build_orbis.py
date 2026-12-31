@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Orbis Grove v1 (Minecraft Bedrock 1.18.12 pure-JSON addon).
+"""Build Orbis Grove (Minecraft Bedrock 1.18.12 pure-JSON addon).
 
 Usage (from the repo root or anywhere):
     python3 mcpe-hytale/tools/build_orbis.py
@@ -121,6 +121,9 @@ def main():
     print("  packs written:   %d files (%d functions)" % (nfiles, len(funcs)))
     print("  JSON files:      %s" % stats.get("json_files"))
     print("  command lines:   %s" % stats.get("command_lines"))
+    print("  tick lines:      %s (budget 124: %s every tick, %s slow-gated; v1.1 was 124 / 70 / 54)" % (
+        stats.get("tick_command_lines"), stats.get("tick_every_tick_lines"), stats.get("tick_slow_lines")))
+    print("  sands tick:      %s lines (zone-2 slow tick, sleeps unless o_zp=1)" % stats.get("sands_tick_lines"))
     print("  BP entities:     %s / RP client entities: %s" % (stats.get("bp_entities"), stats.get("client_entities")))
     print("  item textures:   %s / loot tables: %s" % (stats.get("item_textures"), stats.get("loot_tables")))
     print("  unique UUIDs:    %s" % stats.get("uuids"))
