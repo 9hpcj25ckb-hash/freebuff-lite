@@ -8,6 +8,7 @@ extra scenarios in sim_scenarios.py (re-arm/reset/multi-player) and sim_camp.py
 import sys
 
 from sim_core import *  # noqa: F401,F403
+from sim_frost import slow
 
 
 def scenario_main():
@@ -78,53 +79,83 @@ def scenario_main():
     sim.check(P(p, "o_quest") == 4, "quest 4 persists outside hall")
     p["pos"] = [25.0, 101.0, 0.0]
     sim.tick(1)
-    sim.check(P(p, "o_quest") == 5, "hall trigger -> quest 5 (got %s)" % P(p, "o_quest"))
-    sim.check(sim.world["gate_open"], "gate opened")
-    sim.check(len(sim.by_type("orbis:varthen")) == 1, "boss summoned")
+    sim.check(P(p, "o_quest") == 5, "hall entrance -> quest 5 (got %s)" % P(p, "o_quest"))
+    sim.check(not sim.world["gate_open"] and len(sim.by_type("orbis:varthen")) == 0, "v1.3 dungeon: arena door sealed at quest 5, Varthen asleep (key + 3 waves gate the boss)")
+    slow(sim)  # activation
     core = sim.by_type("orbis:core")[0]
-    sim.check(P(core, "o_bact") == 1 and P(core, "o_breq") == 0, "core bact=1 breq=0")
+    dgm = [x for x in sim.entities if "orbis_dg" in x["tags"]]
+    sim.check(P(core, "o_dgact") == 1 and len(dgm) == 9 and sum(1 for x in dgm if x["etype"] == "orbis:frost_leaper") == 6 and sum(1 for x in dgm if x["etype"] == "orbis:ice_warden") == 3, "dungeon room packs spawned (6 leapers + 3 wardens)")
+    sim.clear_log()
+
+    # Key room -> Frost Key -> open the arena door
+    for e in [x for x in sim.entities if "orbis_dkey" in x["tags"]]:
+        sim.entities.remove(e)
+    slow(sim)
+    sim.check(P(p, "o_fkey") == 1 and p["inv"].get("iron_nugget") == 1, "key room drops the Frost Key")
+    p["pos"] = [28.0, 101.0, 0.0]
+    sim.run_fn("grove/dungeon/door", p)
+    sim.check(sim.world["gate_open"] and P(core, "o_door") == 1, "Frost Key opens the arena door")
+    sim.clear_log()
+
+    # 3 arena waves, then Varthen wakes
+    for wave in (1, 2, 3):
+        slow(sim)
+        adds = [x for x in sim.entities if "orbis_dadd" in x["tags"]]
+        sim.check(P(core, "o_dwv") == wave and len(adds) > 0, "arena wave %d spawned (o_dwv %s, adds %d)" % (wave, P(core, "o_dwv"), len(adds)))
+        sim.check(len(sim.by_type("orbis:varthen")) == 0, "Varthen asleep during wave %d" % wave)
+        for e in adds:
+            sim.entities.remove(e)
+    slow(sim)
+    core = sim.by_type("orbis:core")[0]
     boss = sim.by_type("orbis:varthen")[0]
-    sim.check(P(boss, "o_aoecd") == 99, "boss aoe cd initialised to 100 then ticked to 99 (got %s)" % P(boss, "o_aoecd"))
+    sim.check(P(core, "o_bact") == 1 and P(core, "o_dwv") == 4, "Varthen wakes after 3 waves (bact %s, dwv %s)" % (P(core, "o_bact"), P(core, "o_dwv")))
+    sim.check(P(boss, "o_aoecd") == 24, "boss slam timer initialised to 25 then ticked to 24 (got %s)" % P(boss, "o_aoecd"))
     sim.clear_log()
 
     p["pos"] = [39.0, 101.0, 0.0]
     hp0 = p["hp"]
-    sim.tick(100)
+    slow(sim, 24)
     sim.check(p["hp"] == hp0 - 6, "boss AoE dealt 6 to player within 5 blocks (hp %s -> %s)" % (hp0, p["hp"]))
     sim.check(any("slams the ground" in m for m in sim.msgs()), "AoE warning message shown")
-    sim.check(P(boss, "o_aoecd") == 139, "aoe cd reset to 140 then ticked to 139 (got %s)" % P(boss, "o_aoecd"))
-    sim.check(len(sim.by_type("orbis:trork_scout")) == 0, "no adds yet at tick 100")
+    sim.check(P(boss, "o_aoecd") == 35, "slam timer resets to 35 (got %s)" % P(boss, "o_aoecd"))
+    sim.check(len([x for x in sim.by_type("orbis:trork_scout") if 31 <= x["pos"][0] <= 47]) == 0, "no adds yet at tick 100")
     hp1 = p["hp"]
-    sim.tick(140)
-    sim.check(p["hp"] == hp1 - 6, "second AoE after 140 ticks (hp %s -> %s)" % (hp1, p["hp"]))
+    slow(sim, 35)
+    sim.check(p["hp"] == hp1 - 6, "second AoE after 35 slow ticks (hp %s -> %s)" % (hp1, p["hp"]))
 
-    sim.tick(300)
-    adds = len(sim.by_type("orbis:trork_scout"))
+    slow(sim, 10)
+    adds = len([x for x in sim.by_type("orbis:trork_scout") if 31 <= x["pos"][0] <= 47])
     sim.check(adds == 2, "first add wave = 2 scouts (got %d)" % adds)
     sim.check(P(core, "o_adds") == 2, "core adds = 2 (got %s)" % P(core, "o_adds"))
-    sim.tick(280)
-    sim.check(len(sim.by_type("orbis:trork_scout")) == 4, "second add wave -> 4 scouts (got %d)" % len(sim.by_type("orbis:trork_scout")))
+    slow(sim, 70)
+    hall = len([x for x in sim.by_type("orbis:trork_scout") if 31 <= x["pos"][0] <= 47])
+    sim.check(hall == 4, "second add wave -> 4 scouts (got %d)" % hall)
     sim.check(P(core, "o_adds") == 4, "core adds = 4")
-    sim.tick(280)
-    sim.check(len(sim.by_type("orbis:trork_scout")) == 4, "add cap respected (still 4)")
+    slow(sim, 70)
+    sim.check(len([x for x in sim.by_type("orbis:trork_scout") if 31 <= x["pos"][0] <= 47]) == 4, "add cap respected (still 4)")
 
     sim.entities.remove(boss)
     sim.clear_log()
-    sim.tick(6)
+    slow(sim)
+    core = sim.by_type("orbis:core")[0]
     sim.check(P(p, "o_quest") == 6, "boss dead -> quest 6 (got %s)" % P(p, "o_quest"))
     sim.check(P(p, "o_coins") == 200, "boss reward coins 200 (got %s)" % P(p, "o_coins"))
     sim.check(P(p, "o_tokens") == 5, "boss reward tokens 5 (got %s)" % P(p, "o_tokens"))
     sim.check(p["mainhand"] == ("netherite_sword", 1, 0) and p["ench"].get("unbreaking") == 3 and p["ench"].get("sharpness") == 2,
               "boss reward: Warden's Edge (got %s %s)" % (p["mainhand"], p["ench"]))
-    sim.check(len(sim.by_type("orbis:trork_scout")) == 0, "leftover arena adds killed")
+    sim.check(len([x for x in sim.by_type("orbis:trork_scout") if 31 <= x["pos"][0] <= 47]) == 0, "leftover arena adds killed")
     sim.check(P(core, "o_bact") == 0 and P(core, "o_adds") == 0, "core bact=0 adds=0 after victory")
+    sim.check(P(core, "o_dwv") == 5 and sim.world["setblocks"].get((44, 101, 0)) == "chest", "final reward chest placed at (44,101,0)")
     sim.check(P(p, "o_combat") == 3 and P(p, "o_cxp") == 2, "boss +3 cxp -> combat 3, cxp 2 (got %s/%s)" % (P(p, "o_combat"), P(p, "o_cxp")))
     sim.check(any("Varthen has fallen" in m for m in sim.msgs()), "victory message shown")
     sim.clear_log()
+    p["pos"] = [0.0, 101.0, 7.0]
     sim.tick(10)
     hud = [m for m in sim.msgs() if "[HUD actionbar]" in m]
-    sim.check(hud and "Grove saved" in hud[-1], "HUD quest 6 text")
+    sim.check(hud and "Grove saved" in hud[-1], "HUD quest 6 text at camp (got %r)" % (hud[-1] if hud else None))
     sim.check(not any("Varthen, Grove Warden" in m and "BOSS" in m for m in sim.msgs()), "boss banner gone after victory")
+    core = sim.by_type("orbis:core")[0]
+    sim.check(P(core, "o_dgact") == 0 and len([x for x in sim.entities if "orbis_dg" in x["tags"]]) == 0, "leaving the hall clears dungeon mobs")
     sim.clear_log()
 
     sim.run_fn("grove/shop/buy_charm", p)
@@ -205,7 +236,9 @@ def scenario_main():
     sim.check(P(p, "o_quest") == 6, "quest stays 6")
 
     for fn in ("grove/menu", "grove/guide", "grove/skills", "grove/camp", "grove/npc/elder", "grove/npc/shop",
-               "grove/npc/scout", "grove/npc/elder_accept", "grove/skills/boon", "grove/skills/slam"):
+               "grove/npc/scout", "grove/npc/elder_accept", "grove/skills/boon", "grove/skills/slam",
+               "grove/npc/wayfinder", "grove/borea/npc/yrsa", "grove/borea/npc/skadi", "grove/borea/trade",
+               "grove/dungeon/door", "grove/travel/borea", "grove/travel/camp"):
         sim.run_fn(fn, p)
     print("  main scenario done; commands: %d" % sim.world["commands"])
     return sim
@@ -216,9 +249,11 @@ def main():
     from sim_scenarios import scenario_rearm_and_reset
     from sim_camp import scenario_camp_life
     from sim_sands import scenario_sands_all
+    from sim_frost import scenario_frost_all
     scenario_rearm_and_reset()
     scenario_camp_life()
     scenario_sands_all()
+    scenario_frost_all()
     bad = 0
     for o in ALL_SIMS:
         for e in o.errors:
