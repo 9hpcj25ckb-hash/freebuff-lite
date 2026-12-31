@@ -1,0 +1,212 @@
+"""Orbis Grove - static data tables part B (item textures, lang, manifests, tick.json)."""
+import json
+
+from orbis_defs_a import *  # noqa: F401,F403
+
+
+# RP texture overrides at vanilla item texture paths (16x16 each).
+ITEM_TEXTURES = {
+    "textures/items/diamond_sword.png": "orbis_sword",
+    "textures/items/iron_axe.png": "trork_club",
+    "textures/items/gold_sword.png": "kweebec_leaf",
+    "textures/items/netherite_sword.png": "wardens_edge",
+    "textures/items/gold_nugget.png": "emerald_coin",
+    "textures/items/blaze_powder.png": "ember_shard",
+    "textures/items/iron_sword.png": "groveborn",
+    "textures/items/book.png": "grove_guide",
+    "textures/items/mushroom_stew.png": "grove_stew",
+    "textures/items/cookie.png": "swiftroot",
+    "textures/items/feather.png": "grove_plume",
+    "textures/items/egg.png": "speckled_egg",
+    "textures/items/leather.png": "cottontail_pelt",
+    "textures/items/diamond_axe.png": "sandreaver",
+    "textures/items/bow_standby.png": "sunstring_bow",
+    "textures/items/arrow.png": "sun_arrow",
+    "textures/items/trident.png": "wyrmfang",
+    "textures/items/iron_chestplate.png": "dunehide_chest",
+    "textures/items/honey_bottle.png": "dune_tonic",
+    "textures/items/prismarine_shard.png": "sun_shard",
+    "textures/items/prismarine_crystals.png": "wyrm_scale",
+    "textures/items/blaze_rod.png": "sun_key",
+    "textures/items/snowball.png": "frost_mote",
+    "textures/items/iron_nugget.png": "frost_key",
+    "textures/items/netherite_axe.png": "rimecleaver",
+    "textures/items/iron_leggings.png": "frostguard_legs",
+    "textures/items/sweet_berries.png": "frostberry",
+    "textures/items/lantern.png": "frost_lantern",
+    "textures/items/emerald.png": "heartstone",
+    # v1.4 Deepworks
+    "textures/items/raw_iron.png": "duskiron",
+    "textures/items/raw_gold.png": "gildstone",
+    "textures/items/diamond.png": "starstone",
+    "textures/items/diamond_chestplate.png": "deepforge_cuirass",
+    "textures/items/diamond_pickaxe.png": "deepcore_pickaxe",
+    "textures/items/gold_ingot.png": "deepworks_seal",
+}
+
+ASSET_COPIES = {
+    "orbis_sword": "assets/items/orbis_sword.png",
+    "trork_club": "assets/items/trork_club.png",
+    "kweebec_leaf": "assets/items/kweebec_leaf.png",
+    "emerald_coin": "assets/items/emerald_coin.png",
+    "ember_shard": "assets/items/ember_shard.png",
+    "wardens_edge": "assets/items/wardens_edge.png",
+    "groveborn": "assets/items/groveborn_blade.png",
+    "grove_guide": "assets/items/grove_guide.png",
+    "grove_stew": "assets/items/grove_stew.png",
+    "swiftroot": "assets/items/swiftroot_bite.png",
+    "grove_plume": "assets/items/grove_plume.png",
+    "speckled_egg": "assets/items/speckled_egg.png",
+    "cottontail_pelt": "assets/items/cottontail_pelt.png",
+    "sandreaver": "assets/items/sandreaver.png",
+    "sunstring_bow": "assets/items/sunstring_bow.png",
+    "sun_arrow": "assets/items/sun_arrow.png",
+    "wyrmfang": "assets/items/wyrmfang.png",
+    "dunehide_chest": "assets/items/dunehide_chestguard.png",
+    "dune_tonic": "assets/items/duneberry_tonic.png",
+    "sun_shard": "assets/items/sun_shard.png",
+    "wyrm_scale": "assets/items/wyrm_scale.png",
+    "sun_key": "assets/items/sun_key.png",
+    "frost_mote": "assets/items/frost_mote.png",
+    "frost_key": "assets/items/frost_key.png",
+    "rimecleaver": "assets/items/rimecleaver.png",
+    "frostguard_legs": "assets/items/frostguard_leggings.png",
+    "frostberry": "assets/items/frostberry_tonic.png",
+    "frost_lantern": "assets/items/frostlight_lantern.png",
+    "heartstone": "assets/items/heartstone.png",
+    "duskiron": "assets/items/duskiron_ore.png",
+    "gildstone": "assets/items/gildstone_ore.png",
+    "starstone": "assets/items/starstone.png",
+    "deepforge_cuirass": "assets/items/deepforge_cuirass.png",
+    "deepcore_pickaxe": "assets/items/deepcore_pickaxe.png",
+    "deepworks_seal": "assets/items/deepworks_seal.png",
+}
+
+LANG_LINES = [
+    "## Orbis Grove - vanilla item renames (both legacy and modern keys are",
+    "## included so the names apply on 1.18.12 and newer versions).",
+    "item.diamond_sword.name=Orbis Blade",
+    "item.swordDiamond.name=Orbis Blade",
+    "item.iron_axe.name=Trork Club",
+    "item.axeIron.name=Trork Club",
+    "item.golden_sword.name=Kweebec Charm",
+    "item.swordGolden.name=Kweebec Charm",
+    "item.netherite_sword.name=Warden's Edge",
+    "item.swordNetherite.name=Warden's Edge",
+    "item.gold_nugget.name=Emerald Coin",
+    "item.goldNugget.name=Emerald Coin",
+    "item.blaze_powder.name=Ember Shard",
+    "item.blazePowder.name=Ember Shard",
+    "item.nether_star.name=Warden's Heart",
+    "item.netherStar.name=Warden's Heart",
+    "item.iron_sword.name=Groveborn Blade",
+    "item.swordIron.name=Groveborn Blade",
+    "item.book.name=Grove Guide",
+    "item.mushroom_stew.name=Grove Stew",
+    "item.mushroomStew.name=Grove Stew",
+    "item.cookie.name=Swiftroot Bite",
+    "item.feather.name=Grove Plume",
+    "item.egg.name=Speckled Egg",
+    "item.leather.name=Cottontail Pelt",
+    "item.diamond_axe.name=Sandreaver",
+    "item.axeDiamond.name=Sandreaver",
+    "item.bow.name=Sunstring Bow",
+    "item.arrow.name=Sunstring Arrow",
+    "item.trident.name=Wyrmfang",
+    "item.iron_chestplate.name=Dunehide Chestguard",
+    "item.chestplateIron.name=Dunehide Chestguard",
+    "item.honey_bottle.name=Duneberry Tonic",
+    "item.prismarine_shard.name=Sun Shard",
+    "item.prismarine_crystals.name=Wyrm Scale",
+    "item.blaze_rod.name=Sun Key",
+    "item.snowball.name=Frost Mote",
+    "item.iron_nugget.name=Frost Key",
+    "item.ironNugget.name=Frost Key",
+    "item.netherite_axe.name=Rimecleaver",
+    "item.axeNetherite.name=Rimecleaver",
+    "item.iron_leggings.name=Frostguard Leggings",
+    "item.leggingsIron.name=Frostguard Leggings",
+    "item.sweet_berries.name=Frostberry Tonic",
+    "item.lantern.name=Frostlight Lantern",
+    "item.emerald.name=Heartstone",
+    "item.raw_iron.name=Duskiron Ore",
+    "item.rawIron.name=Duskiron Ore",
+    "item.raw_gold.name=Gildstone Ore",
+    "item.rawGold.name=Gildstone Ore",
+    "item.diamond.name=Starstone",
+    "item.diamond_chestplate.name=Deepforge Cuirass",
+    "item.chestplateDiamond.name=Deepforge Cuirass",
+    "item.diamond_pickaxe.name=Deepcore Pickaxe",
+    "item.pickaxeDiamond.name=Deepcore Pickaxe",
+    "item.gold_ingot.name=Deepworks Seal",
+    "item.goldIngot.name=Deepworks Seal",
+    "",
+    "## Custom entities",
+    "entity.orbis:core.name=Grove Core",
+    "entity.orbis:elder.name=Elder Kweebec",
+    "entity.orbis:trork_deserter.name=Trork Deserter",
+    "entity.orbis:kweebec_scout.name=Kweebec Scout",
+    "entity.orbis:trork_scout.name=Trork Scout",
+    "entity.orbis:trork_brute.name=Trork Brute",
+    "entity.orbis:kweebec_guard.name=Kweebec Guard",
+    "entity.orbis:wild_beast.name=Wild Beast",
+    "entity.orbis:grove_rabbit.name=Grove Rabbit",
+    "entity.orbis:meadow_fowl.name=Meadow Fowl",
+    "entity.orbis:sunscale_skink.name=Sunscale Skink",
+    "entity.orbis:varthen.name=Varthen, Grove Warden",
+    "entity.orbis:sands_wayfinder.name=Sands Wayfinder",
+    "entity.orbis:sandsage_nara.name=Sandsage Nara",
+    "entity.orbis:dune_trader.name=Dune Trader Hakim",
+    "entity.orbis:sand_skitter.name=Sand Skitter",
+    "entity.orbis:dune_brute.name=Dune Brute",
+    "entity.orbis:dune_nomad.name=Dune Nomad",
+    "entity.orbis:sand_wyrm.name=The Dune Wyrm",
+    "entity.orbis:frostsage_yrsa.name=Frostsage Yrsa",
+    "entity.orbis:frost_trader.name=Frost Trader Skadi",
+    "entity.orbis:frost_leaper.name=Frost Leaper",
+    "entity.orbis:ice_warden.name=Ice Warden",
+    "entity.orbis:snow_strider.name=Snow Strider",
+    "",
+]
+
+
+def bp_manifest():
+    return {
+        "format_version": 2,
+        "header": {
+            "name": "Orbis Grove - Behavior Pack",
+            "description": "Zones 1-3 (Emerald Grove, Howling Sands, Borea, Sunken Hall dungeon) plus the v1.4 Deepworks: mine, workbench, skill perks and achievements. A Hytale-inspired quest addon for Minecraft Bedrock 1.18.12. Pure JSON, no experiment toggles needed.",
+            "uuid": UUIDS["bp_header"],
+            "version": VERSION,
+            "min_engine_version": MIN_ENGINE,
+        },
+        "modules": [
+            {"type": "data", "uuid": UUIDS["bp_module"], "version": VERSION}
+        ],
+        "dependencies": [
+            {"uuid": UUIDS["rp_header"], "version": VERSION}
+        ],
+    }
+
+
+def rp_manifest():
+    return {
+        "format_version": 2,
+        "header": {
+            "name": "Orbis Grove - Resource Pack",
+            "description": "Textures, models, animations and names for Orbis Grove 1.4 Deepworks (Minecraft Bedrock 1.18.12).",
+            "uuid": UUIDS["rp_header"],
+            "version": VERSION,
+            "min_engine_version": MIN_ENGINE,
+        },
+        "modules": [
+            {"type": "resources", "uuid": UUIDS["rp_module"], "version": VERSION}
+        ],
+    }
+
+
+TICK_JSON = {"values": ["grove/tick"]}
+
+
+def dumps(obj):
+    return json.dumps(obj, indent=2, ensure_ascii=False) + "\n"

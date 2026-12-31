@@ -23,6 +23,7 @@ REPO = os.path.dirname(BASE)
 sys.path.insert(0, HERE)
 
 import orbis_art as A          # noqa: E402
+import orbis_art_deep          # noqa: E402,F401  (v1.4: registers the six Deepworks item icons in orbis_art)
 import orbis_defs as D         # noqa: E402
 import orbis_funcs_b as F      # noqa: E402
 import validate_orbis_b as V   # noqa: E402
