@@ -39,9 +39,10 @@ ALLOWED_SEL_KEYS = {"x", "y", "z", "dx", "dy", "dz", "r", "rm", "c", "type", "ty
                     "family", "family!", "tag", "tag!", "scores", "name", "l", "lm",
                     "rx", "rxm", "ry", "rym", "sort", "m"}
 ALLOWED_FAMILIES = {"monster", "mob", "player", "npc", "trork", "kweebec", "beast", "guard", "boss",
-                    "orbis", "critter", "animal", "sands", "skitter", "brute", "nomad", "wyrm"}
+                    "orbis", "critter", "animal", "sands", "skitter", "brute", "nomad", "wyrm",
+                    "borea", "leaper", "warden", "strider"}
 TITLE_TYPES = {"title", "subtitle", "actionbar"}
-ITEM_SLOTS = {"slot.weapon.mainhand", "slot.armor.chest"}
+ITEM_SLOTS = {"slot.weapon.mainhand", "slot.armor.chest", "slot.armor.legs"}
 
 # BP component names this pack is allowed to emit (verified 1.13-1.17 era JSON).
 ALLOWED_BP_COMPONENTS = {
