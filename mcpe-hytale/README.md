@@ -287,13 +287,16 @@ mcpe-hytale/
   tools/
     orbis_art.py             pure-Python PNG writer, item art, entity textures, geometry packing
     orbis_defs.py            manifests, UUIDs, entity table, loot tables, lang, animations, render controller
-    orbis_funcs.py           all 23 .mcfunction generators (tick, start, NPCs, shop, skills, mine, reset...)
+    orbis_funcs.py           rawtext/button helpers + tick generator (first-join guide, slow-clock quest/boss logic)
+    orbis_funcs_world.py     start, menu, guide, camp, skills and mining function generators
+    orbis_funcs_b.py         NPC, shop, reset and restock generators + build_functions() registry
     build_orbis.py           build: writes build/OrbisGrove_BP + build/OrbisGrove_RP, renders PNGs, zips dist/, validates
-    validate_orbis.py        static validator (JSON, manifests, commands, RP/BP consistency, PNG sizes, zip)
+    validate_orbis.py        static validator part 1: constants, helpers, manifest/selector/command checks
+    validate_orbis_b.py      static validator part 2: scoreboard, function, RP/BP, loot and zip checks + CLI
     sim_orbis.py             dev-only headless logic simulator (not shipped in the .mcaddon)
 .github/workflows/orbis-grove.yml   workflow_dispatch-only: build, validate, simulate, upload asset to release orbis-v1
 ```
 
-- Rebuild locally: `python3 mcpe-hytale/tools/build_orbis.py` (Python 3 standard library only, no pip packages). It regenerates `build/`, `assets/` and `dist/OrbisGrove.mcaddon` and runs the validator. Then optionally `python3 mcpe-hytale/tools/sim_orbis.py`. The committed repo holds source only; the built `.mcaddon` is produced by the workflow and attached to the `orbis-v1` release.
-- Release: GitHub Actions workflow **"Orbis Grove addon release"** (`workflow_dispatch` only). It rebuilds the pack, runs the validator and simulator, creates release `orbis-v1` if missing (`--latest=false`) and uploads `mcpe-hytale/dist/OrbisGrove.mcaddon`. It does not modify `ios.yml` or any other workflow/release. The commit that added the addon used `[skip ci]` so `ios.yml` did not run.
+- Rebuild locally: `python3 mcpe-hytale/tools/build_orbis.py` (Python 3 standard library only, no pip packages). It regenerates `build/`, `assets/` and `dist/OrbisGrove.mcaddon` and runs the validator (standalone: `python3 mcpe-hytale/tools/validate_orbis_b.py`). Then optionally `python3 mcpe-hytale/tools/sim_orbis.py`. The committed repo holds source only; the built `.mcaddon` is produced by the workflow and attached to the `orbis-v1` release.
+- Release: GitHub Actions workflow **"Orbis Grove addon release"** (`workflow_dispatch` only). It rebuilds the pack, runs the validator and simulator, creates release `orbis-v1` if missing (`--latest=false`) and uploads `mcpe-hytale/dist/OrbisGrove.mcaddon`. It does not modify `ios.yml` or any other workflow/release. The commits that added the addon used `[skip ci]` so `ios.yml` did not run.
 - Art note: the originally attached art binaries (`assets/items/*.png`, `assets/pack_icon.png`, `assets/keyart.jpg`) were not present in the build environment, so all art in `assets/` and in the packs is regenerated as original code pixel art by `tools/orbis_art.py` in the same style (cyan Orbis sword, brown Trork club, green Kweebec leaf, gold Emerald Coin, cyan-sword navy pack icon), plus new Ember Shard and Warden's Edge icons. No ripped or copyrighted assets are used. The concept key art is reference only and is not shipped in the pack.
