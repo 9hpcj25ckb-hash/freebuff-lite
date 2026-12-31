@@ -1,7 +1,7 @@
 """Orbis Grove - static data tables (manifests, entities, loot, lang, textures)."""
 import json
 
-VERSION = [1, 2, 0]
+VERSION = [1, 3, 0]
 MIN_ENGINE = [1, 18, 0]
 
 UUIDS = {
@@ -24,6 +24,13 @@ OBJECTIVES = [
     "o_zq", "o_zsh", "o_zfw", "o_z2", "o_zws", "o_zwc", "o_zkc", "o_ws",
     # v1.2 Howling Sands (zone 2): Grove Core scores
     "o_zp", "o_zks", "o_zb", "o_zn", "o_zds", "o_zps", "o_zw", "o_zwst", "o_dq",
+    # v1.3 Frostvault (zone 3 + dungeon): player scores
+    "o_z3q", "o_fm", "o_fkey", "o_z3", "o_z3c", "o_wh", "o_cdrend", "o_wkc", "o_dgc",
+    # v1.3 Frostvault: Sunken Hall dungeon (player scores)
+    "o_dg", "o_dfc", "o_dc1", "o_dc2", "o_dwk",
+    # v1.3 Frostvault: Grove Core scores (zone 3 + dungeon)
+    "o_z3p", "o_zfl", "o_zfp", "o_zfd", "o_ziw", "o_zss",
+    "o_dgp", "o_door", "o_dwv", "o_dgact", "o_dl", "o_di", "o_dpl", "o_dpi", "o_dk", "o_p1", "o_p2",
 ]
 
 # Block ids that exist in Minecraft Bedrock 1.18.11/1.18.12 (legacy numeric
@@ -47,6 +54,11 @@ BLOCK_DATA = {
     "sand": [0, 1],
     "sandstone": [0, 1, 2],
     "red_sandstone": [0, 1, 2],
+    "snow": [0],
+    "snow_layer": list(range(8)),
+    "packed_ice": [0],
+    "ice": [0],
+    "chest": [0, 1, 2, 3, 4, 5],
 }
 
 # Vanilla item ids used by the pack (verified in the 1.18.11 item list).
@@ -58,6 +70,8 @@ ITEM_IDS = {
     "feather", "egg", "leather",
     "prismarine_shard", "prismarine_crystals", "diamond_axe", "bow", "arrow",
     "iron_chestplate", "honey_bottle", "blaze_rod", "trident",
+    "snowball", "iron_nugget", "netherite_axe", "iron_leggings", "sweet_berries",
+    "lantern", "torch", "emerald",
 }
 
 # Verified 1.18-era sound ids.
@@ -88,7 +102,7 @@ EFFECTS = {
 
 ENCHANTS = {"unbreaking", "sharpness", "protection", "power", "infinity"}
 
-SLOTS = {"slot.weapon.mainhand", "slot.armor.chest"}
+SLOTS = {"slot.weapon.mainhand", "slot.armor.chest", "slot.armor.legs"}
 
 GAMERULES = {"sendCommandFeedback", "doMobSpawning", "keepInventory", "doWeatherCycle"}
 
@@ -214,6 +228,36 @@ ENTITIES = [
         "collision": (1.2, 2.2), "attack": 5, "speed": 0.22, "follow": 20,
         "loot": "sand_wyrm", "kbr": 1.0,
     },
+    # ---- v1.3 Frostvault (zone 3: Borea) ----
+    {
+        "short": "frostsage_yrsa", "id": "orbis:frostsage_yrsa", "kind": "npc",
+        "families": _families("orbis", "npc", "borea"), "hp": 100,
+        "collision": (0.6, 2.0), "invulnerable": True, "persistent": True,
+        "nameable": True,
+    },
+    {
+        "short": "frost_trader", "id": "orbis:frost_trader", "kind": "npc",
+        "families": _families("orbis", "npc", "borea"), "hp": 100,
+        "collision": (0.6, 2.0), "invulnerable": True, "persistent": True,
+        "nameable": True,
+    },
+    {
+        "short": "frost_leaper", "id": "orbis:frost_leaper", "kind": "hostile",
+        "families": _families("orbis", "borea", "leaper", "monster", "mob"), "hp": 24,
+        "collision": (0.7, 1.4), "attack": 3, "speed": 0.46, "follow": 16,
+        "loot": "frost_leaper", "kbr": 0.1,
+    },
+    {
+        "short": "ice_warden", "id": "orbis:ice_warden", "kind": "hostile",
+        "families": _families("orbis", "borea", "warden", "monster", "mob"), "hp": 70,
+        "collision": (0.95, 2.4), "attack": 6, "speed": 0.16, "follow": 14,
+        "loot": "ice_warden", "kbr": 0.9,
+    },
+    {
+        "short": "snow_strider", "id": "orbis:snow_strider", "kind": "neutral",
+        "families": _families("orbis", "borea", "strider", "mob"), "hp": 45,
+        "collision": (0.9, 1.3), "attack": 4, "speed": 0.28, "follow": 12,
+    },
 ]
 
 ENTITY_BY_SHORT = {e["short"]: e for e in ENTITIES}
@@ -240,6 +284,11 @@ CLIENT = {
     "dune_brute": {"material": "entity_alphatest", "anim": "humanoid", "scale": "1.35"},
     "dune_nomad": {"material": "entity_alphatest", "anim": "humanoid", "scale": None},
     "sand_wyrm": {"material": "entity_alphatest", "anim": "beast", "scale": "1.6"},
+    "frostsage_yrsa": {"material": "entity_alphatest", "anim": None, "scale": None},
+    "frost_trader": {"material": "entity_alphatest", "anim": None, "scale": None},
+    "frost_leaper": {"material": "entity_alphatest", "anim": "beast", "scale": None},
+    "ice_warden": {"material": "entity_alphatest", "anim": "humanoid", "scale": "1.3"},
+    "snow_strider": {"material": "entity_alphatest", "anim": "beast", "scale": None},
 }
 
 
@@ -297,6 +346,7 @@ def bp_entity(ent):
             comps["minecraft:behavior.random_stroll"] = {"priority": 6, "speed_multiplier": 0.8}
             comps["minecraft:behavior.look_at_player"] = {"priority": 7, "look_distance": 6.0, "probability": 0.04}
         elif kind == "hostile":
+            comps["minecraft:attack"] = {"damage": ent["attack"]}
             comps["minecraft:behavior.hurt_by_target"] = {"priority": 1}
             comps["minecraft:behavior.nearest_attackable_target"] = {
                 "priority": 2,
@@ -449,6 +499,14 @@ LOOT_TABLES = {
         _pool("gold_nugget", 10, 16),
         _pool("golden_apple", 1, 1),
     ]},
+    "frost_leaper": {"pools": [
+        _pool("snowball", 1, 2),
+        _pool("gold_nugget", 1, 3),
+    ]},
+    "ice_warden": {"pools": [
+        _pool("snowball", 2, 3),
+        _pool("gold_nugget", 3, 5),
+    ]},
 }
 
 LOOT_ITEM_IDS = {
@@ -456,6 +514,8 @@ LOOT_ITEM_IDS = {
     "feather", "egg", "leather",
     "prismarine_shard", "prismarine_crystals", "diamond_axe", "bow", "arrow",
     "iron_chestplate", "honey_bottle", "blaze_rod", "trident",
+    "snowball", "iron_nugget", "netherite_axe", "iron_leggings", "sweet_berries",
+    "lantern", "torch", "emerald",
 }
 
 # RP texture overrides at vanilla item texture paths (16x16 each).
@@ -482,6 +542,13 @@ ITEM_TEXTURES = {
     "textures/items/prismarine_shard.png": "sun_shard",
     "textures/items/prismarine_crystals.png": "wyrm_scale",
     "textures/items/blaze_rod.png": "sun_key",
+    "textures/items/snowball.png": "frost_mote",
+    "textures/items/iron_nugget.png": "frost_key",
+    "textures/items/netherite_axe.png": "rimecleaver",
+    "textures/items/iron_leggings.png": "frostguard_legs",
+    "textures/items/sweet_berries.png": "frostberry",
+    "textures/items/lantern.png": "frost_lantern",
+    "textures/items/emerald.png": "heartstone",
 }
 
 ASSET_COPIES = {
@@ -507,6 +574,13 @@ ASSET_COPIES = {
     "sun_shard": "assets/items/sun_shard.png",
     "wyrm_scale": "assets/items/wyrm_scale.png",
     "sun_key": "assets/items/sun_key.png",
+    "frost_mote": "assets/items/frost_mote.png",
+    "frost_key": "assets/items/frost_key.png",
+    "rimecleaver": "assets/items/rimecleaver.png",
+    "frostguard_legs": "assets/items/frostguard_leggings.png",
+    "frostberry": "assets/items/frostberry_tonic.png",
+    "frost_lantern": "assets/items/frostlight_lantern.png",
+    "heartstone": "assets/items/heartstone.png",
 }
 
 LANG_LINES = [
@@ -546,6 +620,16 @@ LANG_LINES = [
     "item.prismarine_shard.name=Sun Shard",
     "item.prismarine_crystals.name=Wyrm Scale",
     "item.blaze_rod.name=Sun Key",
+    "item.snowball.name=Frost Mote",
+    "item.iron_nugget.name=Frost Key",
+    "item.ironNugget.name=Frost Key",
+    "item.netherite_axe.name=Rimecleaver",
+    "item.axeNetherite.name=Rimecleaver",
+    "item.iron_leggings.name=Frostguard Leggings",
+    "item.leggingsIron.name=Frostguard Leggings",
+    "item.sweet_berries.name=Frostberry Tonic",
+    "item.lantern.name=Frostlight Lantern",
+    "item.emerald.name=Heartstone",
     "",
     "## Custom entities",
     "entity.orbis:core.name=Grove Core",
@@ -567,6 +651,11 @@ LANG_LINES = [
     "entity.orbis:dune_brute.name=Dune Brute",
     "entity.orbis:dune_nomad.name=Dune Nomad",
     "entity.orbis:sand_wyrm.name=The Dune Wyrm",
+    "entity.orbis:frostsage_yrsa.name=Frostsage Yrsa",
+    "entity.orbis:frost_trader.name=Frost Trader Skadi",
+    "entity.orbis:frost_leaper.name=Frost Leaper",
+    "entity.orbis:ice_warden.name=Ice Warden",
+    "entity.orbis:snow_strider.name=Snow Strider",
     "",
 ]
 
@@ -576,7 +665,7 @@ def bp_manifest():
         "format_version": 2,
         "header": {
             "name": "Orbis Grove - Behavior Pack",
-            "description": "Zones 1-2: Emerald Grove and Howling Sands. A Hytale-inspired quest addon for Minecraft Bedrock 1.18.12. Pure JSON, no experiment toggles needed.",
+            "description": "Zones 1-3: Emerald Grove, Howling Sands and Borea (Frostvault dungeon). A Hytale-inspired quest addon for Minecraft Bedrock 1.18.12. Pure JSON, no experiment toggles needed.",
             "uuid": UUIDS["bp_header"],
             "version": VERSION,
             "min_engine_version": MIN_ENGINE,
