@@ -11,7 +11,6 @@ from orbis_funcs_world import (start_fn, menu_fn, guide_fn, camp_fn, skills_fn,
 # ---------------------------------------------------------------------------
 # NPCs
 # ---------------------------------------------------------------------------
-
 def elder_fn():
     return [
         "tellraw @s " + rt(sep("§eElder Kweebec")),
@@ -43,13 +42,53 @@ def scout_fn():
         "tellraw @s " + rt(sep("§aKweebec Scout")),
         ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§aKweebec Scout: §fSpeak with the Elder first. ",
                                                         btn("§a[Begin Adventure]", "/function grove/start"))),
-        ex1("@s[scores={o_quest=1..2}]", "tellraw @s " + rt("§aKweebec Scout: §fThe Trork Scouts are fast. Let them come to you, then strike. Use §bOrbis Slash§f when they crowd you.\n",
-                                                              btn("§b[Skills]", "/function grove/skills"))),
-        ex1("@s[scores={o_quest=3}]", "tellraw @s " + rt("§aKweebec Scout: §fBrutes are slow but tough - two Ember Shards each. Use §bOrbis Slash§f and keep moving.\n",
-                                                           btn("§b[Skills]", "/function grove/skills"))),
-        ex1("@s[scores={o_quest=4..5}]", "tellraw @s " + rt("§aKweebec Scout: §fVarthen hits hard up close and slams the ground around him. Step back when he roars, then strike.")),
-        ex1("@s[scores={o_quest=6}]", "tellraw @s " + rt("§aKweebec Scout: §fThe grove is safe because of you. The Kweebec remember.")),
-        "tellraw @s " + rt(btn("§e[Menu]", "/function grove/menu"), " ", btn("§b[Skills]", "/function grove/skills")),
+        ex1("@s[scores={o_on=1,o_hunt=0}]", "tellraw @s " + rt("§aKweebec Scout: §fWild Beasts prowl the western grove. Hunt §c3 Wild Beasts§f for me and I will pay you §e25 coins§f and §c3 Combat XP§f.\n",
+                                                               btn("§a[Accept: Hunt 3 Wild Beasts]", "/function grove/npc/scout_accept"))),
+        ex1("@s[scores={o_on=1,o_hunt=1,o_hk=..2}]", "tellraw @s " + rt("§aKweebec Scout: §fThe hunt is on. Wild Beasts slain: §e", sc("o_hk"),
+                                                                     "§f/3. They prowl the western grove - I sent fresh tracks your way.\n",
+                                                                     btn("§b[Skills]", "/function grove/skills"))),
+        ex1("@s[scores={o_on=1,o_hunt=1,o_hk=3..}]", "tellraw @s " + rt("§aKweebec Scout: §fThree beasts down - well hunted! Claim your reward.\n",
+                                                                      btn("§a[Turn in hunt: 25 coins + 3 Combat XP]", "/function grove/npc/scout_turnin"))),
+        ex1("@s[scores={o_on=1,o_quest=1..2}]", "tellraw @s " + rt("§aKweebec Scout: §fTip: let Trork Scouts come to you, then strike with §bOrbis Slash§f.")),
+        ex1("@s[scores={o_on=1,o_quest=3}]", "tellraw @s " + rt("§aKweebec Scout: §fTrork Brutes carry §62 Ember Shards§f each. Use §bOrbis Slash§f and keep moving.")),
+        ex1("@s[scores={o_on=1,o_quest=4..5}]", "tellraw @s " + rt("§aKweebec Scout: §fVarthen slams the ground around him. Step back when he roars, then strike.")),
+        ex1("@s[scores={o_on=1,o_quest=6}]", "tellraw @s " + rt("§aKweebec Scout: §fThe grove is safe because of you. The Kweebec remember.")),
+        "tellraw @s " + rt(btn("§b[Skills]", "/function grove/skills"), " ", btn("§e[Menu]", "/function grove/menu")),
+    ]
+
+
+def scout_accept_fn():
+    ok = "@s[scores={o_on=1,o_hunt=0}]"
+    low = "@e[type=orbis:core,scores={o_wb=..3}]"
+    return [
+        ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§7Start the adventure first: §a/function grove/start")),
+        ex1("@s[scores={o_on=1,o_hunt=1}]", "tellraw @s " + rt("§aKweebec Scout: §fYou already have a hunt. Wild Beasts slain: §e", sc("o_hk"), "§f/3.")),
+        # Send three fresh Wild Beasts only when the grove holds three or fewer (core cap keeps the total at six or less)
+        ex1(ok, "execute " + low + " ~ ~ ~ summon orbis:wild_beast -36 101 -1"),
+        ex1(ok, "execute " + low + " ~ ~ ~ summon orbis:wild_beast -41 101 -6"),
+        ex1(ok, "execute " + low + " ~ ~ ~ summon orbis:wild_beast -33 101 5"),
+        # State changes come last: every line re-checks its selector, so the hunt=0 gate must stay true until the end.
+        ex1(ok, "tellraw @s " + rt("§a[Hunt accepted] §fSlay §c3 Wild Beasts§f in the western grove, then return to the Kweebec Scout and turn in the hunt.\n§7Reward: §e25 coins§7, §c3 Combat XP§7. Progress shows on the actionbar.")),
+        ex1(ok, "playsound random.levelup @s ~ ~ ~ 1 1.2"),
+        ex1(ok, "scoreboard players set @s o_hk 0"),
+        ex1(ok, "scoreboard players set @s o_hunt 1"),
+    ]
+
+
+def scout_turnin_fn():
+    ready = "@s[scores={o_on=1,o_hunt=1,o_hk=3..}]"
+    return [
+        ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§7Start the adventure first: §a/function grove/start")),
+        ex1("@s[scores={o_on=1,o_hunt=0}]", "tellraw @s " + rt("§aKweebec Scout: §fYou have no hunt to turn in. Ask me to start one.")),
+        ex1("@s[scores={o_on=1,o_hunt=1,o_hk=..2}]", "tellraw @s " + rt("§aKweebec Scout: §fNot yet. Wild Beasts slain: §e", sc("o_hk"), "§f/3.")),
+        ex1(ready, "scoreboard players add @s o_coins 25"),
+        ex1(ready, "scoreboard players add @s o_cxp 3"),
+        ex1(ready, "tellraw @s " + rt("§a[Hunt complete] §fThree wild beasts slain! §eRewards: +25 coins, +3 Combat XP§f.\n§7Ask the Kweebec Scout again for another hunt.\n",
+                                      btn("§6[Shop]", "/function grove/npc/shop"), " ", btn("§e[Menu]", "/function grove/menu"))),
+        ex1(ready, "playsound random.levelup @s ~ ~ ~ 1 1.3"),
+        # State changes come last (each line re-checks its selector).
+        ex1(ready, "scoreboard players set @s o_hunt 0"),
+        ex1("@s[scores={o_on=1,o_hk=3..}]", "scoreboard players set @s o_hk 0"),
     ]
 
 
@@ -60,13 +99,18 @@ def shop_fn():
         ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§cTrork Deserter: §7Come back when you have started an adventure. ",
                                                         btn("§a[Begin Adventure]", "/function grove/start"))),
         "tellraw @s " + rt(btn("§b[Orbis Blade - 80 coins]", "/function grove/shop/buy_blade"), " ",
+                           btn("§a[Groveborn Blade - 120 coins]", "/function grove/shop/buy_groveblade"), " ",
                            btn("§6[Trork Club - 60 coins]", "/function grove/shop/buy_club"), " ",
                            btn("§a[Kweebec Charm - 80 coins]", "/function grove/shop/buy_charm")),
         "tellraw @s " + rt(btn("§e[Golden Apple - 15 coins]", "/function grove/shop/buy_apple"), " ",
                            btn("§e[Cooked Beef x4 - 8 coins]", "/function grove/shop/buy_beef")),
+        "tellraw @s " + rt(btn("§a[Grove Stew - 20 coins]", "/function grove/shop/buy_stew"), " ",
+                           btn("§6[Swiftroot Bite - 15 coins]", "/function grove/shop/buy_swiftroot"), " ",
+                           btn("§c[Campfire Kit - 25 coins]", "/function grove/shop/buy_campfire")),
         "tellraw @s " + rt(btn("§d[Temper Orbis Blade - 2 tokens]", "/function grove/shop/temper_blade"), " ",
-                           btn("§d[Forge Warden's Edge - 4 tokens]", "/function grove/shop/forge_edge")),
-        "tellraw @s " + rt("§7Weapons replace your main-hand item. Forged blades arrive enchanted (glint). Trork Club unlocks §6Trork Slam§7, Kweebec Charm unlocks §aNature's Boon§7.\n",
+                           btn("§d[Forge Warden's Edge - 4 tokens]", "/function grove/shop/forge_edge"), " ",
+                           btn("§d[Grove Guide - free]", "/function grove/shop/buy_guide")),
+        "tellraw @s " + rt("§7Weapons replace your main-hand item. Forged blades arrive enchanted (glint). Trork Club unlocks §6Trork Slam§7, Kweebec Charm unlocks §aNature's Boon§7. Grove Stew and Swiftroot Bite work the moment you buy them.\\n",
                            btn("§b[Skills]", "/function grove/skills"), " ", btn("§e[Menu]", "/function grove/menu")),
     ]
 
@@ -84,9 +128,14 @@ def _spend_fn(obj, cost, err_text, label_ok, body_before_deduct):
     return lines
 
 
+def _not_enough(obj_name, label, cost, have_obj):
+    return rt("§cNot enough %s. §7The %s§7 costs §e%d %s§7 - you have §e" % (obj_name, label, cost, obj_name),
+              sc(have_obj), "§7.")
+
+
 def shop_buy_blade_fn():
     return _spend_fn("o_coins", 80,
-                     rt("§cNot enough coins. §7The §bOrbis Blade§7 costs §e80 coins§7 - you have §e", sc("o_coins"), "§7."),
+                     _not_enough("coins", "§bOrbis Blade", 80, "o_coins"),
                      "blade",
                      ["replaceitem entity @s slot.weapon.mainhand 0 diamond_sword 1 0",
                       "enchant @s unbreaking 3",
@@ -94,9 +143,20 @@ def shop_buy_blade_fn():
                       "playsound random.orb @s ~ ~ ~ 1 1.3"])
 
 
+def shop_buy_groveblade_fn():
+    return _spend_fn("o_coins", 120,
+                     _not_enough("coins", "§aGroveborn Blade", 120, "o_coins"),
+                     "groveblade",
+                     ["replaceitem entity @s slot.weapon.mainhand 0 iron_sword 1 0",
+                      "enchant @s unbreaking 3",
+                      "enchant @s sharpness 1",
+                      "tellraw @s " + rt("§aPurchased §aGroveborn Blade§a! §7Tier 2 blade, now in your main hand (Unbreaking III + Sharpness I). It replaces your previous main-hand item."),
+                      "playsound random.orb @s ~ ~ ~ 1 1.3"])
+
+
 def shop_buy_club_fn():
     return _spend_fn("o_coins", 60,
-                     rt("§cNot enough coins. §7The §6Trork Club§7 costs §e60 coins§7 - you have §e", sc("o_coins"), "§7."),
+                     _not_enough("coins", "§6Trork Club", 60, "o_coins"),
                      "club",
                      ["replaceitem entity @s slot.weapon.mainhand 0 iron_axe 1 0",
                       "enchant @s unbreaking 3",
@@ -108,7 +168,7 @@ def shop_buy_club_fn():
 
 def shop_buy_charm_fn():
     return _spend_fn("o_coins", 80,
-                     rt("§cNot enough coins. §7The §aKweebec Charm§7 costs §e80 coins§7 - you have §e", sc("o_coins"), "§7."),
+                     _not_enough("coins", "§aKweebec Charm", 80, "o_coins"),
                      "charm",
                      ["replaceitem entity @s slot.weapon.mainhand 0 golden_sword 1 0",
                       "enchant @s unbreaking 3",
@@ -120,7 +180,7 @@ def shop_buy_charm_fn():
 
 def shop_buy_apple_fn():
     return _spend_fn("o_coins", 15,
-                     rt("§cNot enough coins. §7A Golden Apple costs §e15 coins§7 - you have §e", sc("o_coins"), "§7."),
+                     _not_enough("coins", "Golden Apple", 15, "o_coins"),
                      "apple",
                      ["give @s golden_apple 1 0",
                       "tellraw @s " + rt("§aPurchased §eGolden Apple§a! §7Added to your inventory."),
@@ -129,16 +189,47 @@ def shop_buy_apple_fn():
 
 def shop_buy_beef_fn():
     return _spend_fn("o_coins", 8,
-                     rt("§cNot enough coins. §7Cooked Beef x4 costs §e8 coins§7 - you have §e", sc("o_coins"), "§7."),
+                     _not_enough("coins", "Cooked Beef x4", 8, "o_coins"),
                      "beef",
                      ["give @s cooked_beef 4 0",
                       "tellraw @s " + rt("§aPurchased §eCooked Beef x4§a! §7Added to your inventory."),
                       "playsound random.orb @s ~ ~ ~ 1 1.3"])
 
 
+def shop_buy_stew_fn():
+    return _spend_fn("o_coins", 20,
+                     _not_enough("coins", "§aGrove Stew", 20, "o_coins"),
+                     "stew",
+                     ["give @s mushroom_stew 1 0",
+                      "effect @s instant_health 1 1 true",
+                      "effect @s regeneration 4 0 true",
+                      "tellraw @s " + rt("§aPurchased §aGrove Stew§a! §7The warm stew heals you at once (Instant Health II + Regeneration) and one bowl goes into your inventory."),
+                      "playsound note.pling @s ~ ~ ~ 1 1.2"])
+
+
+def shop_buy_swiftroot_fn():
+    return _spend_fn("o_coins", 15,
+                     _not_enough("coins", "§6Swiftroot Bite", 15, "o_coins"),
+                     "swiftroot",
+                     ["give @s cookie 2 0",
+                      "effect @s speed 30 1 true",
+                      "tellraw @s " + rt("§aPurchased §6Swiftroot Bite x2§a! §7Speed II for 30 seconds, plus two bites for your inventory."),
+                      "playsound note.pling @s ~ ~ ~ 1 1.3"])
+
+
+def shop_buy_campfire_fn():
+    return _spend_fn("o_coins", 25,
+                     _not_enough("coins", "§cCampfire Kit", 25, "o_coins"),
+                     "campfire",
+                     ["give @s campfire 1 0",
+                      "give @s cooked_beef 2 0",
+                      "tellraw @s " + rt("§aPurchased §cCampfire Kit§a! §7One campfire and two cooked beef go into your inventory. Place the campfire anywhere safe."),
+                      "playsound random.orb @s ~ ~ ~ 1 1.3"])
+
+
 def shop_temper_blade_fn():
     return _spend_fn("o_tokens", 2,
-                     rt("§cNot enough tokens. §7Tempering the Orbis Blade costs §d2 tokens§7 - you have §d", sc("o_tokens"), "§7."),
+                     _not_enough("tokens", "§bOrbis Blade", 2, "o_tokens"),
                      "temper",
                      ["replaceitem entity @s slot.weapon.mainhand 0 diamond_sword 1 0",
                       "enchant @s unbreaking 3",
@@ -149,7 +240,7 @@ def shop_temper_blade_fn():
 
 def shop_forge_edge_fn():
     return _spend_fn("o_tokens", 4,
-                     rt("§cNot enough tokens. §7Forging §fWarden's Edge§7 costs §d4 tokens§7 - you have §d", sc("o_tokens"), "§7."),
+                     _not_enough("tokens", "§fWarden's Edge", 4, "o_tokens"),
                      "forge",
                      ["replaceitem entity @s slot.weapon.mainhand 0 netherite_sword 1 0",
                       "enchant @s unbreaking 3",
@@ -158,16 +249,26 @@ def shop_forge_edge_fn():
                       "playsound random.anvil_land @s ~ ~ ~ 1 0.9"])
 
 
+def shop_buy_guide_fn():
+    ok = "@s[scores={o_on=1}]"
+    return [
+        ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§7Start the adventure first: §a/function grove/start")),
+        ex1(ok, "give @s book 1 0"),
+        ex1(ok, "tellraw @s " + rt("§dTrork Deserter: §fHere is a spare §dGrove Guide§f, free. Type §a/function grove/guide§f to read it.\n",
+                                   btn("§d[Read Grove Guide]", "/function grove/guide"))),
+        ex1(ok, "playsound random.orb @s ~ ~ ~ 1 1.2"),
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Utility functions
 # ---------------------------------------------------------------------------
-
 def reset_fn():
     lines = []
     for obj, val in (("o_on", 0), ("o_quest", 0), ("o_coins", 0), ("o_tokens", 0), ("o_shards", 0),
                      ("o_combat", 1), ("o_cxp", 0), ("o_mining", 1), ("o_mxp", 0),
                      ("o_cdslash", 0), ("o_cdslam", 0), ("o_cdboon", 0), ("o_cdmine", 0),
-                     ("o_hud", 0), ("o_prompt", 0), ("o_seen", 1)):
+                     ("o_hud", 0), ("o_prompt", 0), ("o_seen", 1), ("o_hunt", 0), ("o_hk", 0)):
         lines.append("scoreboard players set @s %s %d" % (obj, val))
     for tag in ("orbis_skill_slash", "orbis_skill_slam", "orbis_skill_boon", "orbis_in_grove", "orbis_in_dungeon"):
         lines.append("tag @s remove %s" % tag)
@@ -176,18 +277,16 @@ def reset_fn():
 
 
 def restock_fn():
+    low_s = "@e[type=orbis:core,scores={o_cs=..4}]"
+    low_b = "@e[type=orbis:core,scores={o_cb=..2}]"
     return [
-        "tellraw @s " + rt("§7Restocking the Emerald Grove: 2 Trork Scouts and 1 Trork Brute lumber back in."),
-        "summon orbis:trork_scout -21 101 -6",
-        "summon orbis:trork_scout -30 101 7",
-        "summon orbis:trork_brute -43 101 -3",
+        "tellraw @s " + rt("§7Restocking the Emerald Grove: up to 2 Trork Scouts and 1 Trork Brute lumber back in (the Grove Core caps the total at 6 scouts and 3 brutes)."),
+        "execute " + low_s + " ~ ~ ~ summon orbis:trork_scout -21 101 -6",
+        "execute " + low_s + " ~ ~ ~ summon orbis:trork_scout -30 101 7",
+        "execute " + low_b + " ~ ~ ~ summon orbis:trork_brute -43 101 -3",
         "particle minecraft:explosion_manual -29 101 0",
         "playsound mob.villager.yes @s ~ ~ ~ 1 1",
     ]
-
-
-def _shop_name(path):
-    return "grove/" + path
 
 
 def build_functions():
@@ -206,11 +305,18 @@ def build_functions():
         "grove/npc/elder_accept": elder_accept_fn(),
         "grove/npc/shop": shop_fn(),
         "grove/npc/scout": scout_fn(),
+        "grove/npc/scout_accept": scout_accept_fn(),
+        "grove/npc/scout_turnin": scout_turnin_fn(),
         "grove/shop/buy_blade": shop_buy_blade_fn(),
+        "grove/shop/buy_groveblade": shop_buy_groveblade_fn(),
         "grove/shop/buy_club": shop_buy_club_fn(),
         "grove/shop/buy_charm": shop_buy_charm_fn(),
         "grove/shop/buy_apple": shop_buy_apple_fn(),
         "grove/shop/buy_beef": shop_buy_beef_fn(),
+        "grove/shop/buy_stew": shop_buy_stew_fn(),
+        "grove/shop/buy_swiftroot": shop_buy_swiftroot_fn(),
+        "grove/shop/buy_campfire": shop_buy_campfire_fn(),
+        "grove/shop/buy_guide": shop_buy_guide_fn(),
         "grove/shop/temper_blade": shop_temper_blade_fn(),
         "grove/shop/forge_edge": shop_forge_edge_fn(),
         "grove/reset": reset_fn(),
