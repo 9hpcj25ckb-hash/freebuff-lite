@@ -124,7 +124,7 @@ def travel_borea_fn():
     A(ex1(ok, "scoreboard players set @s o_z3 1"))
     A(ex1(ok, "title @s title §bBorea"))
     A(ex1(ok, "title @s subtitle §7Zone 3 - Frostvault highlands"))
-    A(ex1(ok, "tellraw @s " + rt("§bWelcome to §fBorea§b (zone 3)! §fFrostsage Yrsa (blue tent, west of the campfire) gives the zone-3 quest; Frost Trader Skadi (fur awning, east) sells the frost gear. Frost Leapers, Ice Wardens and friendly Snow Striders roam the northern wastes. The §bFrost Key§f opens the reworked §bSunken Hall §f(zone 1): three waves, then Varthen. Return with §a/function grove/travel/camp§f.")))
+    A(ex1(ok, "tellraw @s " + rt("§bWelcome to §fBorea§b (zone 3)! §fFrostsage Yrsa (blue tent, west of the campfire) gives the zone-3 quest; Frost Trader Skadi (fur awning, east) sells frost gear. Frost Leapers, Ice Wardens and friendly Snow Striders roam the northern wastes. The §bFrost Key§f opens the reworked §bSunken Hall §f(zone 1): three waves, then Varthen. Return with §a/function grove/travel/camp§f.")))
     A(ex1(ok, "playsound random.orb @s ~ ~ ~ 1 1.1"))
     return lines
 
