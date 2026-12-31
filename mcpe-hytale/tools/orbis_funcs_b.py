@@ -114,7 +114,7 @@ def shop_fn():
         "tellraw @s " + rt(btn("§d[Temper Orbis Blade - 2 tokens]", "/function grove/shop/temper_blade"), " ",
                            btn("§d[Forge Warden's Edge - 4 tokens]", "/function grove/shop/forge_edge"), " ",
                            btn("§d[Grove Guide - free]", "/function grove/shop/buy_guide")),
-        "tellraw @s " + rt("§7Weapons replace your main-hand item. Forged blades arrive enchanted (glint). Trork Club unlocks §6Trork Slam§7, Kweebec Charm unlocks §aNature's Boon§7. Grove Stew and Swiftroot Bite work the moment you buy them.\\n",
+        "tellraw @s " + rt("§7Weapons replace your main-hand item. Forged blades arrive enchanted (glint). Trork Club unlocks §6Trork Slam§7, Kweebec Charm unlocks §aNature's Boon§7. Grove Stew and Swiftroot Bite work the moment you buy them.\n",
                            btn("§b[Skills]", "/function grove/skills"), " ", btn("§e[Menu]", "/function grove/menu")),
     ]
 
@@ -252,7 +252,6 @@ def shop_forge_edge_fn():
                      ["replaceitem entity @s slot.weapon.mainhand 0 netherite_sword 1 0",
                       "enchant @s unbreaking 3",
                       "enchant @s sharpness 2",
-                      "execute @s[scores={o_tier=..3}] ~ ~ ~ scoreboard players set @s o_tier 4",
                       "tellraw @s " + rt("§dForged §fWarden's Edge§d: Unbreaking III + Sharpness II. It replaces your main-hand item."),
                       "playsound random.anvil_land @s ~ ~ ~ 1 0.9"])
 
