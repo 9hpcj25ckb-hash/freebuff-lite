@@ -3,8 +3,8 @@ from validate_orbis import *  # noqa: F401,F403
 
 # v1 had 124 command lines in grove/tick; v1.1 and v1.2 must stay at or under that.
 TICK_LINE_BUDGET = 124
-# v1.2 ran 66 every-tick lines in grove/tick; v1.3 must not add every-tick work.
-TICK_EVERY_TICK_BUDGET = 66
+# v1.2 ran 66 every-tick lines in grove/tick; v1.3 dropped it to 51 and v1.4 must not go above 51.
+TICK_EVERY_TICK_BUDGET = 51
 CRITTER_IDS = {"orbis:grove_rabbit", "orbis:meadow_fowl", "orbis:sunscale_skink"}
 RANGED_IDS = {"orbis:sand_skitter"}
 NEUTRAL_IDS = {"orbis:dune_nomad", "orbis:snow_strider"}
@@ -191,7 +191,9 @@ class _ValidatorMix(object):
                       "item.honey_bottle.name", "item.prismarine_shard.name", "item.prismarine_crystals.name",
                       "item.blaze_rod.name", "item.snowball.name", "item.iron_nugget.name",
                       "item.netherite_axe.name", "item.iron_leggings.name", "item.sweet_berries.name",
-                      "item.lantern.name", "item.emerald.name"}
+                      "item.lantern.name", "item.emerald.name",
+                      "item.raw_iron.name", "item.raw_gold.name", "item.diamond.name",
+                      "item.diamond_chestplate.name", "item.diamond_pickaxe.name", "item.gold_ingot.name"}
             for k in sorted(modern):
                 if k not in keys:
                     self.err("lang missing item rename key %s" % k)
