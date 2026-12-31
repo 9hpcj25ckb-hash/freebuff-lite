@@ -97,6 +97,9 @@ def borea_tick_fn():
     A("scoreboard players operation @s o_zfd = @s o_zfp")
     A("scoreboard players operation @s o_zfd -= @s o_zfl")
     A("execute @s[scores={o_zfd=1..}] ~ ~ ~ scoreboard players operation @a[scores={o_on=1,o_z3=1,o_z3q=2}] o_fm += @s o_zfd")
+    A("# v1.4 achievements: mark a zone-3 visit (o_vz3) and count leaper kills toward o_kills (First Blood)")
+    A("scoreboard players set @a[scores={o_on=1,o_z3=1}] o_vz3 1")
+    A("execute @s[scores={o_zfd=1..}] ~ ~ ~ scoreboard players operation @a[scores={o_on=1,o_z3=1}] o_kills += @s o_zfd")
     A("scoreboard players operation @s o_zfp = @s o_zfl")
     A("# ---- Zone-3 HUD: only for players in Borea (o_z3=1); skipped while a hunt is active (hunt line wins) ----")
     for q in (1, 2, 3):
@@ -249,6 +252,7 @@ def _spend(obj, cost, err, body):
     ]
     for b in body:
         lines.append(ex1(ok, b))
+    lines.append(ex1(ok, "scoreboard players add @s o_trades 1"))
     lines.append(ex1(ok, "scoreboard players remove @s %s %d" % (obj, cost)))
     return lines
 
