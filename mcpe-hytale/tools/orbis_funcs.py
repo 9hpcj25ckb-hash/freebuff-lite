@@ -81,25 +81,27 @@ HUD_Z2_BANNER = "§6[BOSS] §eThe Dune Wyrm §8- §fSlay the Wyrm to save the Ho
 
 # v1 had 124 command lines in tick.mcfunction. v1.1 and v1.2 must stay at or under that.
 TICK_LINE_BUDGET = 124
-TICK_EVERY_TICK_BUDGET = 66
+TICK_EVERY_TICK_BUDGET = 51   # v1.3 every-tick count; v1.4 must not go above it
 
 # Sun Gate trigger position: quest step 3 players who walk up to the Sun Gate wake the Wyrm.
 SANDS_GATE_TRIGGER = "@a[scores={o_on=1,o_zq=3},x=106,y=101,z=0,r=5]"
 
 
 def tick_fn():
-    """v1.3 grove/tick: at most 124 command lines (see TICK_LINE_BUDGET) and every-tick lines at or
-    under v1.2's 66 (see TICK_EVERY_TICK_BUDGET).
+    """v1.4 grove/tick: at most 124 command lines (see TICK_LINE_BUDGET) and every-tick lines at or
+    under v1.3's 51 (see TICK_EVERY_TICK_BUDGET).
 
     Sleep gates: ONE slow-gated line calls grove/gates, which computes per-player o_z2 / o_z3 / o_dg
     (position checks for Howling Sands, Borea and the Sunken Hall) and core o_zp / o_z3p / o_dgp, then
     calls grove/sands/tick, grove/borea/tick and grove/dungeon/tick only for an occupied region.
     Zone 2, zone 3 and the dungeon never wake each other. When nothing is occupied, zero zone lines run.
+    v1.4 Deepworks: ONE more slow-gated line calls grove/deep/tick (ore mining, perk unlocks,
+    achievements, workbench prompt) on the same 1-of-4-tick clock. It never runs every tick.
     """
     t = []
     A = t.append
-    A("# Orbis Grove v1.3 - main tick function (runs every game tick)")
-    A("# Line budget: keep this file at or under 124 command lines (same as v1 and v1.1).")
+    A("# Orbis Grove v1.4 - main tick function (runs every game tick)")
+    A("# Line budget: keep this file at or under 124 command lines, and every-tick lines at or under v1.3's 51.")
     A("scoreboard objectives add o_on dummy")
     A("scoreboard objectives add o_seen dummy")
     A("# Join tracking: adding 0 creates missing scores and leaves existing ones unchanged")
@@ -110,6 +112,7 @@ def tick_fn():
     welcome = rt("§6§lORBIS GROVE §r§7- Emerald Grove + Howling Sands + Borea\n",
                  "§fSave the grove, then cross to §6Howling Sands§f (zone 2) or §bBorea§f (zone 3): talk to the §bSands Wayfinder§f at the grove gate (west, x -12), or type §a/function grove/travel/sands§f / §a/function grove/travel/borea§f.\n",
                  "§7Borea holds the frost mobs, Yrsa's Frost Key quest and trader Skadi. The reworked §bSunken Hall§7 dungeon (zone 1) has 5 rooms: side chests, a key room, then 3 arena waves and Varthen.\n",
+                 "§7v1.4 §bDeepworks§7: mine Duskiron, Gildstone and Starstone in the 3-layer mine under the Grove, craft gear at the camp §6Workbench§7, unlock §dskill perks§7 and earn §e10 achievements§7 (\n§a/function grove/craft§7, §a/function grove/achievements§7).\n",
                  "§7Tap ", btn("§a[Begin Adventure]", "/function grove/start"),
                  " §7or type §a/function grove/start§7. ",
                  btn("§b[Field Guide]", "/function grove/guide"))
@@ -178,6 +181,9 @@ def tick_fn():
     A("# grove/gates recomputes per-player o_z2 / o_z3 / o_dg from position checks, sets core o_zp / o_z3p / o_dgp, then calls")
     A("# grove/sands/tick, grove/borea/tick and grove/dungeon/tick only for an occupied region. One occupied zone never wakes another.")
     A(core("", "function grove/gates"))
+    A("# v1.4 Deepworks slow tick (ore mining, perk unlocks, achievements, workbench prompt): ONE slow-gated line,")
+    A("# same 1-of-4-tick clock as gates. grove/deep/tick never runs every tick and never wakes the gates.")
+    A(core("", "function grove/deep/tick"))
     A("")
     A("# Quest 3 -> 4: 8 Ember Shards collected")
     q3 = "@a[scores={o_on=1,o_quest=3,o_shards=8..}]"
@@ -288,6 +294,9 @@ def sands_tick_fn():
     A("scoreboard players operation @s o_zds = @s o_zps")
     A("scoreboard players operation @s o_zds -= @s o_zks")
     A("execute @s[scores={o_zds=1..}] ~ ~ ~ scoreboard players operation @a[scores={o_on=1,o_z2=1,o_zq=2}] o_zsh += @s o_zds")
+    A("# v1.4 achievements: mark a zone-2 visit (o_vz2) and count skitter kills toward o_kills (First Blood)")
+    A("scoreboard players set @a[scores={o_on=1,o_z2=1}] o_vz2 1")
+    A("execute @s[scores={o_zds=1..}] ~ ~ ~ scoreboard players operation @a[scores={o_on=1,o_z2=1}] o_kills += @s o_zds")
     A("scoreboard players operation @s o_zps = @s o_zks")
     A("# ---- The Dune Wyrm count ----")
     A("scoreboard players set @s o_zw 0")
