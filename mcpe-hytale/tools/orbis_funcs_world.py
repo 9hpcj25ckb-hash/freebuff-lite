@@ -3,6 +3,7 @@
 Uses the rawtext/execute helpers from orbis_funcs.py.
 """
 from orbis_funcs import rt, btn, ex1, sep, sc, obj_add_lines
+from orbis_funcs_skills import skills_fn, slash_fn, slam_fn, boon_fn, PERKS  # noqa: F401  (v1.4: skill perks; re-exported for orbis_funcs_b)
 
 
 # ---------------------------------------------------------------------------
@@ -50,6 +51,12 @@ def menu_fn():
                          btn("§b[Travel: Borea]", "/function grove/travel/borea"), " ",
                          btn("§d[Field Guide]", "/function grove/guide")))
     A("tellraw @s " + rt("§cSunken Hall (zone 1 dungeon, reworked): §75 rooms - entrance, north and south side rooms (packs + one chest each), key room (Frost Key), arena door (needs the key), 3 waves, Varthen. Boss win opens the final chest: one-time first clear + smaller repeat reward. Mobs cap hard and clear when everyone leaves or falls."))
+    A("tellraw @s " + rt("§6Deepworks (v1.4): §7mine §7Duskiron§7, §eGildstone§7 and §bStarstone§7 in the 3-layer mine under the Grove (stair at 10 101 10..12), smith at the §6Deepworks Workbench§7 (12 101 8), unlock 2 perks per skill from uses, and collect §e10 achievements§7. ",
+                         btn("§6[Workbench]", "/function grove/craft"), " ",
+                         btn("§e[Achievements]", "/function grove/achievements"), " ",
+                         btn("§d[Field Guide]", "/function grove/guide")))
+    A("tellraw @s " + rt("§7Achievements unlocked: §e", sc("o_acnt"), "§7/10 §8| §7Blade tier: §f", sc("o_tier"),
+                         " §8| §7Ore: §7Duskiron §f", sc("o_dusk"), " §8| §eGildstone §f", sc("o_gild"), " §8| §bStarstone §f", sc("o_star")))
     return m
 
 
@@ -72,6 +79,13 @@ def guide_fn():
     A("tellraw @s " + rt("§eCamp life: §fGrove Rabbits, Meadow Fowl and Sunscale Skinks live around camp and the grove. They drop Emerald Coins plus §fCottontail Pelts§7, §fGrove Plumes§7 and §fSpeckled Eggs§7. The §aKweebec Scout §fgives a repeatable hunt: slay §c3 Wild Beasts§f for §e25 coins§f and §c3 Combat XP§f, then return to him to turn it in."))
     A("tellraw @s " + rt("§eFor sale (Trork Deserter): §fOrbis Blade §7(80)§f, Groveborn Blade §7(120, tier 2)§f, Trork Club §7(60)§f, Kweebec Charm §7(80)§f, Golden Apple §7(15)§f, Cooked Beef x4 §7(8)§f, Grove Stew §7(20, heals)§f, Swiftroot Bite §7(15, Speed II 30 s)§f, Campfire Kit §7(25)§f. Tokens temper blades. Coins come from quests, the Ember Vein, wildlife and hunts."))
     A("tellraw @s " + rt("§eSkills: §fOrbis Slash §7(Orbis Blade, free)§f, §6Trork Slam §7(Trork Club)§f, §aNature's Boon §7(Kweebec Charm)§f, §bFrost Rend §7(Rimecleaver, zone 3)§f. Each has a cooldown and a chat button. Combat XP comes from Trork, Wild Beasts, hunts and dungeon fights; Mining XP comes from the Ember Vein."))
+    A("tellraw @s " + rt("§6Deepworks - mine, workbench, perks, achievements (v1.4):\n§f• §bMine§f: covered stair at the south-east of camp (10, 101, 10..12) leads to §73 depth layers§f. §7Shallow layer (floor y 86): §firon ore§7 -> §7Duskiron Ore§f (+3 coins, +1 Mining XP). Mid layer (floor y 78): §fgold ore§7 -> §eGildstone Ore§f (+6 coins, +2 Mining XP). Deep layer (floor y 70): §fdiamond ore§7 -> §bStarstone§f (+12 coins, +3 Mining XP). 6 two-block veins, 12 ore markers in all; break an ore block next to you and it pays (short cooldown) and the vein restores itself.\n§f• §6Workbench§f (camp, 12 101 8; §a/function grove/craft§f): §aGroveborn Blade§7 (tier 2: 2 Duskiron + 40 coins)§7, §6Sandreaver§7 (tier 3: 2 Duskiron + 2 Gildstone + 120)§7, §bRimecleaver§7 (tier 4 + Frost Rend: 2 Gildstone + 3 Starstone + 180)§7, §eDeepforge Cuirass§7 (4 Duskiron + 2 Gildstone + 100)§7, §bDeepcore Pickaxe§7 (2 Duskiron + 1 Starstone + 80)§7, §6Deepglow Lantern Kit§7 upgrade (needs Skadi's Frostlight Lantern Kit; 2 Gildstone + 1 Starstone + 90, one-time). Every recipe checks materials and coins, refuses with a message when short, and only deducts when it succeeds.\n§f• §dSkill perks§f (2 per skill, unlock from uses: 3 uses = first perk, 6 uses = second): Orbis Slash §7Wide Slash§f/§7Keen Slash§7, Trork Slam §7Earthshaker§f/§7Quick Slam§7, Nature's Boon §7Deep Boon§f/§7Quick Boon§7, Frost Rend §7Wide Rend§f/§7Bitter Rend§7. Unlocked perks show as §a+§7 in §a/function grove/skills§7 and here.\n§f• §eAchievements§f (§a/function grove/achievements§f): 10 one-time achievements - First Blood, Boss Breaker, Three Zones, Hall Cleared, Good Customer, Tier-4 Weapon, Deep Delver, Pick to Stone, Frostsmith, Deepworks Smith. Each pays 1 Deepworks Seal (gold ingot) once. §eTotal unlocked: §f"))
+    A("tellraw @s " + rt("§eAchievements: §f", sc("o_acnt"), "§f/10 unlocked§7 - see §a/function grove/achievements§7 for the full list. ",
+                         btn("§e[Achievements]", "/function grove/achievements"), " ", btn("§6[Workbench]", "/function grove/craft")))
+    A("tellraw @s " + rt("§dSkill perks: §f2 per skill; unlock at 3 uses (first perk) and 6 uses (second perk). §a+§7 = unlocked, §8-§7 = locked:"))
+    for flag, use, at, skill, name, effect in PERKS:
+        A(ex1("@s[scores={%s=1}]" % flag, "tellraw @s " + rt("§a+ %s: %s §7(%s)" % (skill, name, effect))))
+        A(ex1("@s[scores={%s=0}]" % flag, "tellraw @s " + rt("§8- %s: %s §7(locked: %d uses; %s)" % (skill, name, at, effect))))
     A("tellraw @s " + rt("§eCommands: §f/function grove/start, /function grove/menu, /function grove/guide, /function grove/skills, /function grove/npc/elder, /function grove/npc/shop, /function grove/npc/scout, /function grove/mine, /function grove/camp, /function grove/restock, /function grove/reset. Skills: /function grove/skills/slash, /function grove/skills/slam, /function grove/skills/boon. Zone 2: /function grove/travel/sands, /function grove/travel/camp, /function grove/npc/wayfinder, /function grove/sands/npc/nara, /function grove/sands/npc/hakim, /function grove/sands/trade. Zone 3 + dungeon: /function grove/travel/borea, /function grove/borea/npc/yrsa, /function grove/borea/npc/skadi, /function grove/borea/trade, /function grove/skills/rend, /function grove/dungeon/door."))
     A("tellraw @s " + rt("§eGood to know: §7Minecraft 1.18.12 has no boss bar command, so Varthen's banner is on the actionbar (the §b[Wave n/3]§f counter and dungeon hints live there too; zone-1 quest HUD skips players inside Borea or the Sunken Hall, and a hunt line always wins). If you fall or get stuck, run §f/function grove/start§7 - your quest, coins, gear, levels, Frost Key, Frost Motes and dungeon chest flags are kept. Existing worlds update safely: /function grove/start only adds missing new scores as 0."))
     A("tellraw @s " + rt(btn("§a[Menu]", "/function grove/menu"), " ", btn("§b[Skills]", "/function grove/skills"),
@@ -86,73 +100,6 @@ def camp_fn():
         ex1("@s[scores={o_on=1}]", "playsound random.orb @s ~ ~ ~ 1 1.2"),
         ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§7Start the adventure first: §a/function grove/start")),
     ]
-
-
-def skills_fn():
-    return [
-        "tellraw @s " + rt(sep("§6§lSkills"), "\n§7Tap a skill or type its command. Cooldowns apply."),
-        "tellraw @s " + rt(btn("§b[Orbis Slash]", "/function grove/skills/slash"),
-                           " §7- Instant Damage II burst in 6 blocks, 7 s cooldown §8(Orbis Blade, starter)"),
-        "tellraw @s " + rt(btn("§6[Trork Slam]", "/function grove/skills/slam"),
-                           " §7- Instant Damage III burst in 5 blocks + Resistance, 12 s cooldown §8(Trork Club, shop)"),
-        "tellraw @s " + rt(btn("§a[Nature's Boon]", "/function grove/skills/boon"),
-                           " §7- heal + regeneration + absorption, 20 s cooldown §8(Kweebec Charm, shop)"),
-        "tellraw @s " + rt(btn("§b[Frost Rend]", "/function grove/skills/rend"),
-                           " §7- Instant Damage II to ice wardens in 6 blocks and shatters their shield, 10 s cooldown §8(Rimecleaver, Frost Trader Skadi in Borea)"),
-        "tellraw @s " + rt("§7Commands: §f/function grove/skills/slash §7| §f/function grove/skills/slam §7| §f/function grove/skills/boon §7| §f/function grove/skills/rend\n",
-                           btn("§e[Menu]", "/function grove/menu"), " ", btn("§d[Field Guide]", "/function grove/guide")),
-    ]
-
-
-def _skill_fn(tag, cd_obj, cd_ticks, locked_msg, recharge_msg, cast_cmd, cast_lines, ok_msg):
-    """Build a player-run skill function. State checks come first; cooldown is set last."""
-    lines = []
-    A = lines.append
-    A(ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§7Start the adventure first: §a/function grove/start")))
-    A(ex1("@s[tag=!%s,scores={o_on=1}]" % tag, "tellraw @s " + rt(locked_msg)))
-    A(ex1("@s[tag=%s,scores={o_on=1,%s=1..}]" % (tag, cd_obj), "tellraw @s " + rt(recharge_msg)))
-    ok = "@s[tag=%s,scores={o_on=1,%s=..0}]" % (tag, cd_obj)
-    for cmd in cast_cmd:
-        A(ex1(ok, cmd))
-    A(ex1(ok, "tellraw @s " + rt(ok_msg)))
-    A(ex1(ok, "scoreboard players set @s %s %d" % (cd_obj, cd_ticks)))
-    return lines
-
-
-def slash_fn():
-    return _skill_fn(
-        "orbis_skill_slash", "o_cdslash", 140,
-        "§cYou have not learned Orbis Slash yet.",
-        "§7Orbis Slash is still recharging.",
-        ["effect @e[family=monster,r=6] instant_damage 1 1 true",
-         "particle minecraft:critical_hit_emitter ~ ~1 ~",
-         "playsound mob.ravager.bite @s ~ ~ ~ 1 1.2"],
-        None, "§b>> §fOrbis Slash! §7(Instant Damage II to monsters within 6 blocks)")
-
-
-def slam_fn():
-    return _skill_fn(
-        "orbis_skill_slam", "o_cdslam", 240,
-        "§cYou have not learned Trork Slam. §7Buy the §6Trork Club §7from the Trork Deserter (60 coins).",
-        "§7Trork Slam is still recharging.",
-        ["effect @e[family=monster,r=5] instant_damage 1 2 true",
-         "effect @s resistance 4 0 true",
-         "particle minecraft:explosion_manual ~ ~ ~",
-         "playsound mob.ravager.roar @s ~ ~ ~ 1 1.3"],
-        None, "§6>> §fTrork Slam! §7(Instant Damage III in 5 blocks + brief Resistance)")
-
-
-def boon_fn():
-    return _skill_fn(
-        "orbis_skill_boon", "o_cdboon", 400,
-        "§cYou have not learned Nature's Boon. §7Buy the §aKweebec Charm §7from the Trork Deserter (80 coins).",
-        "§7Nature's Boon is still recharging.",
-        ["effect @s instant_health 1 1 true",
-         "effect @s regeneration 6 1 true",
-         "effect @s absorption 12 1 true",
-         "particle minecraft:heart_particle ~ ~1 ~",
-         "playsound note.pling @s ~ ~ ~ 1 1.4"],
-        None, "§a>> §fNature's Boon! §7(Wounds healed, regeneration and absorption granted)")
 
 
 def mine_fn():
