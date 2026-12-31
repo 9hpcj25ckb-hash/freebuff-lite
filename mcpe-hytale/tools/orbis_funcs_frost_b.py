@@ -12,6 +12,7 @@ def shop_blade_fn():
                    "enchant @s unbreaking 3",
                    "enchant @s sharpness 3",
                    "tag @s add orbis_skill_rend",
+                   "execute @s[scores={o_tier=..3}] ~ ~ ~ scoreboard players set @s o_tier 4",
                    "tellraw @s " + rt("§aPurchased §bRimecleaver§a! §7Tier-4 frost blade in your main hand (Unbreaking III + Sharpness III). Unlocked skill: §bFrost Rend§7 (shatters Ice Warden shields). It replaces your previous main-hand item.\n",
                                       btn("§b[Skills]", "/function grove/skills")),
                    "playsound random.anvil_land @s ~ ~ ~ 1 1.0"])
@@ -40,6 +41,7 @@ def shop_light_fn():
                   _not_enough("coins", "§6Frostlight Lantern Kit", 60, "o_coins"),
                   ["give @s lantern 4 0",
                    "give @s torch 16 0",
+                   "scoreboard players set @s o_lightkit 1",
                    "tellraw @s " + rt("§aPurchased §6Frostlight Lantern Kit§a! §74 Frostlight Lanterns and 16 torches go into your inventory. Place them in the dark Sunken Hall rooms."),
                    "playsound random.orb @s ~ ~ ~ 1 1.3"])
 
@@ -96,20 +98,8 @@ def trade_motes_fn():
 
 
 # ---------------------------------------------------------------------------
-# Frost Rend skill (unlocked by the tier-4 blade Rimecleaver)
+# Frost Rend skill: v1.4 moved to orbis_funcs_skills (perk branching); see rend_fn there.
 # ---------------------------------------------------------------------------
-def rend_fn():
-    return [
-        ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§7Start the adventure first: §a/function grove/start")),
-        ex1("@s[tag=!orbis_skill_rend,scores={o_on=1}]", "tellraw @s " + rt("§cYou have not learned Frost Rend. §7Buy the §bRimecleaver §7from §bFrost Trader Skadi §7in Borea (320 coins).")),
-        ex1("@s[tag=orbis_skill_rend,scores={o_on=1,o_cdrend=1..}]", "tellraw @s " + rt("§7Frost Rend is still recharging.")),
-        ex1("@s[tag=orbis_skill_rend,scores={o_on=1,o_cdrend=..0}]", "effect @e[type=orbis:ice_warden,r=6] instant_damage 1 1 true"),
-        ex1("@s[tag=orbis_skill_rend,scores={o_on=1,o_cdrend=..0}]", "execute @e[type=orbis:ice_warden,r=6,tag=!orbis_shbroken] ~ ~ ~ tag @s add orbis_shbroken"),
-        ex1("@s[tag=orbis_skill_rend,scores={o_on=1,o_cdrend=..0}]", "particle minecraft:critical_hit_emitter ~ ~1 ~"),
-        ex1("@s[tag=orbis_skill_rend,scores={o_on=1,o_cdrend=..0}]", "playsound mob.ravager.bite @s ~ ~ ~ 1 1.1"),
-        ex1("@s[tag=orbis_skill_rend,scores={o_on=1,o_cdrend=..0}]", "tellraw @s " + rt("§b>> §fFrost Rend! §7(Instant Damage II to ice wardens within 6 blocks; their frost shields shatter)")),
-        ex1("@s[tag=orbis_skill_rend,scores={o_on=1,o_cdrend=..0}]", "scoreboard players set @s o_cdrend 200"),
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -313,7 +303,6 @@ def build_frost_functions():
         "grove/borea/shop/heartstone": shop_heartstone_fn(),
         "grove/borea/trade": trade_fn(),
         "grove/borea/trade/motes": trade_motes_fn(),
-        "grove/skills/rend": rend_fn(),
         "grove/dungeon/door": dungeon_door_fn(),
         "grove/dungeon/tick": dungeon_tick_fn(),
     }
