@@ -2,8 +2,18 @@ name: Orbis Grove addon release
 
 # Manual only. This workflow does not run on push, so it never overlaps with
 # the iOS wrapper workflow (.github/workflows/ios.yml).
+# Pick the release tag in "Run workflow" (orbis-v1, orbis-v1.1, orbis-v1.2, ...).
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create or update (for example orbis-v1.1)"
+        required: true
+        default: "orbis-v1.1"
+      title:
+        description: "Release title"
+        required: true
+        default: "Orbis Grove v1.1 - Camp Life (MCPE 1.18.12)"
 
 permissions:
   contents: write
@@ -21,25 +31,18 @@ jobs:
       - name: Run headless logic simulation
         run: python3 mcpe-hytale/tools/sim_orbis.py
 
-      - name: Publish orbis-v1 release asset
+      - name: Publish Orbis Grove release asset
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
         run: |
           set -euo pipefail
-          NOTES=$(cat <<'EOF'
-          Orbis Grove v1 - Zone 1: Emerald Grove. A Hytale-inspired addon for Minecraft Bedrock (MCPE) 1.18.12.
-
-          Install: download OrbisGrove.mcaddon, open it with Minecraft on the iPad, activate the Orbis Grove Behavior Pack and Resource Pack in the world settings (Activate Cheats ON, all Experiments OFF), then run /function grove/start.
-
-          Contents: camp hub with 3 NPCs (Elder Kweebec, Trork Deserter shop, Kweebec Scout); 5-step scoreboard quest chain; Trork Scout, Trork Brute, Kweebec Guard (neutral), Wild Beast; boss Varthen, Grove Warden with ground-slam AoE, scout summons and an actionbar boss banner; coins and token economy; Orbis Blade, Trork Club, Kweebec Charm, Warden's Edge; three cooldown skills; Combat and Mining levels; Ember Vein mining; loot tables; first-join guide.
-
-          Pure JSON, no scripts, no experimental toggles, built for 1.18.12. Built and statically validated by mcpe-hytale/tools/build_orbis.py (77 files, 36 JSON files, 23 functions, 535 command lines, 9 entities, 4 loot tables). Scoreboard logic checked with mcpe-hytale/tools/sim_orbis.py. Not run inside MCPE. Full details and iPad steps: mcpe-hytale/README.md.
-          EOF
-          )
-          if gh release view orbis-v1 >/dev/null 2>&1; then
-            echo "Release orbis-v1 already exists; replacing its asset."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; updating its title, notes and asset."
+            gh release edit "$TAG" --title "$TITLE" --notes-file mcpe-hytale/RELEASE_NOTES.md
           else
-            gh release create orbis-v1 --target "$GITHUB_SHA" --title "Orbis Grove v1 - Emerald Grove (MCPE 1.18.12)" --notes "$NOTES" --latest=false
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TITLE" --notes-file mcpe-hytale/RELEASE_NOTES.md --latest=false
           fi
-          gh release upload orbis-v1 mcpe-hytale/dist/OrbisGrove.mcaddon --clobber
-          gh release view orbis-v1 --json url,targetCommitish,assets
+          gh release upload "$TAG" mcpe-hytale/dist/OrbisGrove.mcaddon --clobber
+          gh release view "$TAG" --json url,targetCommitish,assets
