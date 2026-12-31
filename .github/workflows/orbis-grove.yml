@@ -1,0 +1,45 @@
+name: Orbis Grove addon release
+
+# Manual only. This workflow does not run on push, so it never overlaps with
+# the iOS wrapper workflow (.github/workflows/ios.yml).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build and validate Orbis Grove
+        run: python3 mcpe-hytale/tools/build_orbis.py
+
+      - name: Run headless logic simulation
+        run: python3 mcpe-hytale/tools/sim_orbis.py
+
+      - name: Publish orbis-v1 release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES=$(cat <<'EOF'
+          Orbis Grove v1 - Zone 1: Emerald Grove. A Hytale-inspired addon for Minecraft Bedrock (MCPE) 1.18.12.
+
+          Install: download OrbisGrove.mcaddon, open it with Minecraft on the iPad, activate the Orbis Grove Behavior Pack and Resource Pack in the world settings (Activate Cheats ON, all Experiments OFF), then run /function grove/start.
+
+          Contents: camp hub with 3 NPCs (Elder Kweebec, Trork Deserter shop, Kweebec Scout); 5-step scoreboard quest chain; Trork Scout, Trork Brute, Kweebec Guard (neutral), Wild Beast; boss Varthen, Grove Warden with ground-slam AoE, scout summons and an actionbar boss banner; coins and token economy; Orbis Blade, Trork Club, Kweebec Charm, Warden's Edge; three cooldown skills; Combat and Mining levels; Ember Vein mining; loot tables; first-join guide.
+
+          Pure JSON, no scripts, no experimental toggles, built for 1.18.12. Built and statically validated by mcpe-hytale/tools/build_orbis.py (77 files, 36 JSON files, 23 functions, 535 command lines, 9 entities, 4 loot tables). Scoreboard logic checked with mcpe-hytale/tools/sim_orbis.py. Not run inside MCPE. Full details and iPad steps: mcpe-hytale/README.md.
+          EOF
+          )
+          if gh release view orbis-v1 >/dev/null 2>&1; then
+            echo "Release orbis-v1 already exists; replacing its asset."
+          else
+            gh release create orbis-v1 --target "$GITHUB_SHA" --title "Orbis Grove v1 - Emerald Grove (MCPE 1.18.12)" --notes "$NOTES" --latest=false
+          fi
+          gh release upload orbis-v1 mcpe-hytale/dist/OrbisGrove.mcaddon --clobber
+          gh release view orbis-v1 --json url,isLatest,assets

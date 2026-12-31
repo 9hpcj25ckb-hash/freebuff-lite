@@ -1,0 +1,417 @@
+"""Orbis Grove - static data tables (manifests, entities, loot, lang, textures)."""
+import json
+
+VERSION = [1, 0, 0]
+MIN_ENGINE = [1, 18, 0]
+
+UUIDS = {
+    "bp_header": "6f1c7a52-3b8e-4d0a-9c41-0a1b2c3d4e01",
+    "bp_module": "6f1c7a52-3b8e-4d0a-9c41-0a1b2c3d4e02",
+    "rp_header": "6f1c7a52-3b8e-4d0a-9c41-0a1b2c3d4e03",
+    "rp_module": "6f1c7a52-3b8e-4d0a-9c41-0a1b2c3d4e04",
+}
+
+# Scoreboard objectives (all "dummy"; names kept short for safety).
+OBJECTIVES = [
+    "o_on", "o_quest", "o_coins", "o_tokens", "o_shards",
+    "o_combat", "o_cxp", "o_mining", "o_mxp",
+    "o_cdslash", "o_cdslam", "o_cdboon", "o_cdmine",
+    "o_hud", "o_prompt", "o_seen",
+    "o_cs", "o_cb", "o_cboss", "o_ps", "o_pb", "o_ds", "o_db",
+    "o_breq", "o_bact", "o_adds", "o_addcd", "o_slow", "o_aoecd",
+]
+
+# Block ids that exist in Minecraft Bedrock 1.18.11/1.18.12 (legacy numeric
+# ids, name + data) with the aux data values this pack uses.
+BLOCK_DATA = {
+    "air": [0],
+    "grass": [0],
+    "dirt": [0],
+    "stone": [0],
+    "cobblestone": [0],
+    "stonebrick": [0, 1, 2, 3],
+    "planks": [0, 1, 2, 3, 4, 5],
+    "log": [0, 1, 2, 3],
+    "leaves": [0, 1, 2, 3],
+    "wool": list(range(16)),
+    "glowstone": [0],
+    "fence": [0],
+    "campfire": [0],
+    "polished_blackstone_bricks": [0],
+    "barrier": [0],
+}
+
+# Vanilla item ids used by the pack (verified in the 1.18.11 item list).
+ITEM_IDS = {
+    "diamond_sword", "iron_axe", "golden_sword", "netherite_sword",
+    "gold_nugget", "blaze_powder", "golden_apple", "cooked_beef",
+    "bread", "stone_pickaxe",
+}
+
+# Verified 1.18-era sound ids.
+SOUNDS = {
+    "random.levelup", "random.orb", "random.explode", "random.click",
+    "note.pling", "mob.wither.spawn", "mob.ravager.roar",
+    "mob.zombie.woodbreak", "mob.villager.yes", "random.anvil_land",
+    "mob.irongolem.throw", "dig.stone", "random.break", "mob.wither.shoot",
+    "beacon.activate", "raid.horn", "mob.ravager.bite",
+}
+
+# Verified vanilla particle identifiers.
+PARTICLES = {
+    "minecraft:basic_flame_particle", "minecraft:critical_hit_emitter",
+    "minecraft:campfire_smoke_particle", "minecraft:explosion_manual",
+    "minecraft:basic_smoke_particle", "minecraft:heart_particle",
+    "minecraft:basic_crit_particle", "minecraft:totem_particle",
+    "minecraft:huge_explosion_emitter", "minecraft:explosion_particle",
+    "minecraft:dragon_death_explosion_emitter",
+}
+
+# Verified vanilla effect ids (Bedrock).
+EFFECTS = {
+    "instant_damage", "instant_health", "regeneration", "absorption",
+    "resistance", "speed", "strength", "weakness", "slowness", "poison",
+    "wither", "night_vision", "fire_resistance",
+}
+
+ENCHANTS = {"unbreaking", "sharpness", "protection"}
+
+SLOTS = {"slot.weapon.mainhand"}
+
+GAMERULES = {"sendCommandFeedback", "doMobSpawning", "keepInventory", "doWeatherCycle"}
+
+# ---------------------------------------------------------------------------
+# Entity definitions
+# ---------------------------------------------------------------------------
+
+def _families(*f):
+    return list(f)
+
+
+# kind: "core" | "npc" | "hostile" | "neutral"
+ENTITIES = [
+    {
+        "short": "core", "id": "orbis:core", "kind": "core",
+        "families": _families("orbis", "core"), "hp": 100,
+        "collision": (0.2, 0.2), "invulnerable": True, "persistent": True,
+    },
+    {
+        "short": "elder", "id": "orbis:elder", "kind": "npc",
+        "families": _families("orbis", "npc", "kweebec"), "hp": 100,
+        "collision": (0.6, 2.0), "invulnerable": True, "persistent": True,
+        "nameable": True,
+    },
+    {
+        "short": "trork_deserter", "id": "orbis:trork_deserter", "kind": "npc",
+        "families": _families("orbis", "npc", "trork"), "hp": 100,
+        "collision": (0.6, 2.0), "invulnerable": True, "persistent": True,
+        "nameable": True,
+    },
+    {
+        "short": "kweebec_scout", "id": "orbis:kweebec_scout", "kind": "npc",
+        "families": _families("orbis", "npc", "kweebec"), "hp": 100,
+        "collision": (0.6, 2.0), "invulnerable": True, "persistent": True,
+        "nameable": True,
+    },
+    {
+        "short": "trork_scout", "id": "orbis:trork_scout", "kind": "hostile",
+        "families": _families("orbis", "trork", "monster", "mob"), "hp": 20,
+        "collision": (0.6, 1.9), "attack": 2, "speed": 0.33, "follow": 16,
+        "loot": "trork_scout",
+    },
+    {
+        "short": "trork_brute", "id": "orbis:trork_brute", "kind": "hostile",
+        "families": _families("orbis", "trork", "monster", "mob"), "hp": 40,
+        "collision": (0.95, 2.5), "attack": 4, "speed": 0.2, "follow": 16,
+        "loot": "trork_brute", "kbr": 0.6,
+    },
+    {
+        "short": "kweebec_guard", "id": "orbis:kweebec_guard", "kind": "neutral",
+        "families": _families("orbis", "kweebec", "guard", "mob"), "hp": 30,
+        "collision": (0.6, 1.9), "attack": 4, "speed": 0.28, "follow": 12,
+    },
+    {
+        "short": "wild_beast", "id": "orbis:wild_beast", "kind": "hostile",
+        "families": _families("orbis", "beast", "monster", "mob"), "hp": 14,
+        "collision": (0.9, 1.1), "attack": 2, "speed": 0.35, "follow": 14,
+        "loot": "wild_beast",
+    },
+    {
+        "short": "varthen", "id": "orbis:varthen", "kind": "hostile",
+        "families": _families("orbis", "trork", "monster", "boss", "mob"), "hp": 180,
+        "collision": (1.0, 2.9), "attack": 4, "speed": 0.25, "follow": 18,
+        "loot": "varthen", "kbr": 1.0,
+    },
+]
+
+ENTITY_BY_SHORT = {e["short"]: e for e in ENTITIES}
+ENTITY_IDS = {e["id"] for e in ENTITIES}
+
+# Client-side presentation per entity
+CLIENT = {
+    "core": {"material": "entity_alphatest", "anim": None, "scale": None},
+    "elder": {"material": "entity_alphatest", "anim": None, "scale": None},
+    "trork_deserter": {"material": "entity_alphatest", "anim": None, "scale": None},
+    "kweebec_scout": {"material": "entity_alphatest", "anim": None, "scale": None},
+    "trork_scout": {"material": "entity_alphatest", "anim": "humanoid", "scale": None},
+    "trork_brute": {"material": "entity_alphatest", "anim": "humanoid", "scale": "1.3"},
+    "kweebec_guard": {"material": "entity_alphatest", "anim": "humanoid", "scale": None},
+    "wild_beast": {"material": "entity_alphatest", "anim": "beast", "scale": None},
+    "varthen": {"material": "entity_alphatest", "anim": "humanoid", "scale": "1.5"},
+}
+
+
+def bp_entity(ent):
+    kind = ent["kind"]
+    comps = {}
+    comps["minecraft:type_family"] = {"family": ent["families"]}
+    comps["minecraft:collision_box"] = {"width": ent["collision"][0], "height": ent["collision"][1]}
+    comps["minecraft:health"] = {"value": ent["hp"], "max": ent["hp"]}
+    if kind == "core":
+        comps["minecraft:physics"] = {"has_collision": False, "has_gravity": False}
+        comps["minecraft:pushable"] = {"is_pushable": False, "is_pushable_by_piston": False}
+        comps["minecraft:persistent"] = {}
+        comps["minecraft:damage_sensor"] = {"triggers": [{"cause": "all", "deals_damage": False}]}
+    elif kind == "npc":
+        comps["minecraft:physics"] = {}
+        comps["minecraft:pushable"] = {"is_pushable": False, "is_pushable_by_piston": False}
+        comps["minecraft:knockback_resistance"] = {"value": 1.0}
+        comps["minecraft:persistent"] = {}
+        comps["minecraft:damage_sensor"] = {"triggers": [{"cause": "all", "deals_damage": False}]}
+        comps["minecraft:nameable"] = {"always_show": True}
+    else:
+        comps["minecraft:physics"] = {}
+        comps["minecraft:pushable"] = {"is_pushable": False, "is_pushable_by_piston": False}
+        comps["minecraft:movement"] = {"value": ent["speed"]}
+        comps["minecraft:movement.basic"] = {}
+        comps["minecraft:navigation.walk"] = {"can_path_over_water": True, "avoid_damage_blocks": True}
+        comps["minecraft:jump.static"] = {}
+        comps["minecraft:follow_range"] = {"value": ent["follow"]}
+        comps["minecraft:attack"] = {"damage": ent["attack"]}
+        if ent.get("kbr"):
+            comps["minecraft:knockback_resistance"] = {"value": ent["kbr"]}
+        if ent.get("loot"):
+            comps["minecraft:loot"] = {"table": "loot_tables/entities/%s.json" % ent["loot"]}
+        player_filter = {"test": "is_family", "subject": "other", "value": "player"}
+        if kind == "hostile":
+            comps["minecraft:behavior.hurt_by_target"] = {"priority": 1}
+            comps["minecraft:behavior.nearest_attackable_target"] = {
+                "priority": 2,
+                "must_see": True,
+                "reselect_targets": True,
+                "within_radius": 14.0,
+                "must_see_forget_duration": 6.0,
+                "entity_types": [{"filters": player_filter, "max_dist": 14}],
+            }
+            comps["minecraft:behavior.melee_attack"] = {"priority": 3, "speed_multiplier": 1.0, "track_target": True}
+            comps["minecraft:behavior.random_stroll"] = {"priority": 6, "speed_multiplier": 0.7}
+            comps["minecraft:behavior.look_at_player"] = {"priority": 7, "look_distance": 6.0, "probability": 0.02}
+        elif kind == "neutral":
+            # Kweebec Guard: never attacks first, only fights back when hurt.
+            comps["minecraft:behavior.hurt_by_target"] = {"priority": 1}
+            comps["minecraft:behavior.melee_attack"] = {"priority": 2, "speed_multiplier": 1.0, "track_target": True}
+            comps["minecraft:behavior.random_stroll"] = {"priority": 6, "speed_multiplier": 0.7}
+            comps["minecraft:behavior.look_at_player"] = {"priority": 7, "look_distance": 6.0, "probability": 0.05}
+    return {
+        "format_version": "1.16.0",
+        "minecraft:entity": {
+            "description": {
+                "identifier": ent["id"],
+                "is_spawnable": False,
+                "is_summonable": True,
+                "is_experimental": False,
+            },
+            "component_groups": {},
+            "components": comps,
+            "events": {},
+        },
+    }
+
+
+def client_entity(ent):
+    short = ent["short"]
+    c = CLIENT[short]
+    desc = {
+        "identifier": ent["id"],
+        "materials": {"default": c["material"]},
+        "textures": {"default": "textures/entity/orbis/%s" % short},
+        "geometry": {"default": "geometry.orbis.%s" % short},
+        "render_controllers": ["controller.render.orbis"],
+    }
+    if c["anim"]:
+        anim_name = "humanoid_walk" if c["anim"] == "humanoid" else "beast_walk"
+        desc["animations"] = {"walk": "animation.orbis.%s" % anim_name}
+        scripts = {"animate": ["walk"]}
+        if c["scale"]:
+            scripts["scale"] = c["scale"]
+        desc["scripts"] = scripts
+    return {"format_version": "1.10.0", "minecraft:client_entity": {"description": desc}}
+
+
+RENDER_CONTROLLER = {
+    "format_version": "1.8.0",
+    "render_controllers": {
+        "controller.render.orbis": {
+            "geometry": "Geometry.default",
+            "materials": [{"*": "Material.default"}],
+            "textures": ["Texture.default"],
+        }
+    },
+}
+
+ANIMATIONS = {
+    "format_version": "1.8.0",
+    "animations": {
+        "animation.orbis.humanoid_walk": {
+            "loop": True,
+            "bones": {
+                "leg_left": {"rotation": ["Math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed * 40.0", 0.0, 0.0]},
+                "leg_right": {"rotation": ["Math.cos(query.modified_distance_moved * 38.17 + 180.0) * query.modified_move_speed * 40.0", 0.0, 0.0]},
+                "arm_left": {"rotation": ["Math.cos(query.modified_distance_moved * 38.17 + 180.0) * query.modified_move_speed * 24.0", 0.0, 0.0]},
+                "arm_right": {"rotation": ["Math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed * 24.0", 0.0, 0.0]},
+            },
+        },
+        "animation.orbis.beast_walk": {
+            "loop": True,
+            "bones": {
+                "leg_fl": {"rotation": ["Math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed * 45.0", 0.0, 0.0]},
+                "leg_br": {"rotation": ["Math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed * 45.0", 0.0, 0.0]},
+                "leg_fr": {"rotation": ["Math.cos(query.modified_distance_moved * 38.17 + 180.0) * query.modified_move_speed * 45.0", 0.0, 0.0]},
+                "leg_bl": {"rotation": ["Math.cos(query.modified_distance_moved * 38.17 + 180.0) * query.modified_move_speed * 45.0", 0.0, 0.0]},
+            },
+        },
+    },
+}
+
+
+def _count(min_c, max_c):
+    return {"function": "set_count", "count": {"min": min_c, "max": max_c}}
+
+
+def _pool(item, min_c, max_c):
+    return {
+        "rolls": 1,
+        "entries": [{
+            "type": "item",
+            "name": "minecraft:%s" % item,
+            "weight": 1,
+            "functions": [_count(min_c, max_c)],
+        }],
+    }
+
+
+LOOT_TABLES = {
+    "trork_scout": {"pools": [
+        _pool("gold_nugget", 1, 2),
+        _pool("blaze_powder", 1, 1),
+    ]},
+    "trork_brute": {"pools": [
+        _pool("gold_nugget", 2, 4),
+        _pool("blaze_powder", 2, 2),
+    ]},
+    "wild_beast": {"pools": [
+        _pool("gold_nugget", 1, 1),
+    ]},
+    "varthen": {"pools": [
+        _pool("nether_star", 1, 1),
+        _pool("gold_nugget", 8, 12),
+        _pool("blaze_powder", 3, 3),
+        _pool("golden_apple", 1, 1),
+    ]},
+}
+
+LOOT_ITEM_IDS = {
+    "gold_nugget", "blaze_powder", "nether_star", "golden_apple",
+}
+
+# RP texture overrides at vanilla item texture paths (16x16 each).
+ITEM_TEXTURES = {
+    "textures/items/diamond_sword.png": "orbis_sword",
+    "textures/items/iron_axe.png": "trork_club",
+    "textures/items/gold_sword.png": "kweebec_leaf",
+    "textures/items/netherite_sword.png": "wardens_edge",
+    "textures/items/gold_nugget.png": "emerald_coin",
+    "textures/items/blaze_powder.png": "ember_shard",
+}
+
+ASSET_COPIES = {
+    "orbis_sword": "assets/items/orbis_sword.png",
+    "trork_club": "assets/items/trork_club.png",
+    "kweebec_leaf": "assets/items/kweebec_leaf.png",
+    "emerald_coin": "assets/items/emerald_coin.png",
+    "ember_shard": "assets/items/ember_shard.png",
+    "wardens_edge": "assets/items/wardens_edge.png",
+}
+
+LANG_LINES = [
+    "## Orbis Grove - vanilla item renames (both legacy and modern keys are",
+    "## included so the names apply on 1.18.12 and newer versions).",
+    "item.diamond_sword.name=Orbis Blade",
+    "item.swordDiamond.name=Orbis Blade",
+    "item.iron_axe.name=Trork Club",
+    "item.axeIron.name=Trork Club",
+    "item.golden_sword.name=Kweebec Charm",
+    "item.swordGolden.name=Kweebec Charm",
+    "item.netherite_sword.name=Warden's Edge",
+    "item.swordNetherite.name=Warden's Edge",
+    "item.gold_nugget.name=Emerald Coin",
+    "item.goldNugget.name=Emerald Coin",
+    "item.blaze_powder.name=Ember Shard",
+    "item.blazePowder.name=Ember Shard",
+    "item.nether_star.name=Warden's Heart",
+    "item.netherStar.name=Warden's Heart",
+    "",
+    "## Custom entities",
+    "entity.orbis:core.name=Grove Core",
+    "entity.orbis:elder.name=Elder Kweebec",
+    "entity.orbis:trork_deserter.name=Trork Deserter",
+    "entity.orbis:kweebec_scout.name=Kweebec Scout",
+    "entity.orbis:trork_scout.name=Trork Scout",
+    "entity.orbis:trork_brute.name=Trork Brute",
+    "entity.orbis:kweebec_guard.name=Kweebec Guard",
+    "entity.orbis:wild_beast.name=Wild Beast",
+    "entity.orbis:varthen.name=Varthen, Grove Warden",
+    "",
+]
+
+
+def bp_manifest():
+    return {
+        "format_version": 2,
+        "header": {
+            "name": "Orbis Grove - Behavior Pack",
+            "description": "Zone 1: Emerald Grove. A Hytale-inspired quest addon for Minecraft Bedrock 1.18.12. Pure JSON, no experiment toggles needed.",
+            "uuid": UUIDS["bp_header"],
+            "version": VERSION,
+            "min_engine_version": MIN_ENGINE,
+        },
+        "modules": [
+            {"type": "data", "uuid": UUIDS["bp_module"], "version": VERSION}
+        ],
+        "dependencies": [
+            {"uuid": UUIDS["rp_header"], "version": VERSION}
+        ],
+    }
+
+
+def rp_manifest():
+    return {
+        "format_version": 2,
+        "header": {
+            "name": "Orbis Grove - Resource Pack",
+            "description": "Textures, models, animations and names for Orbis Grove (Minecraft Bedrock 1.18.12).",
+            "uuid": UUIDS["rp_header"],
+            "version": VERSION,
+            "min_engine_version": MIN_ENGINE,
+        },
+        "modules": [
+            {"type": "resources", "uuid": UUIDS["rp_module"], "version": VERSION}
+        ],
+    }
+
+
+TICK_JSON = {"values": ["grove/tick"]}
+
+
+def dumps(obj):
+    return json.dumps(obj, indent=2, ensure_ascii=False) + "\n"
