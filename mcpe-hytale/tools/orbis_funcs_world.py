@@ -26,10 +26,8 @@ def start_fn():
     A("# Scoreboard objectives (all dummy; re-adding an existing objective fails harmlessly)")
     s.extend(obj_add_lines())
     A("")
-    A("# Remove any previous Orbis entities so the build stays clean")
-    for ent in ("orbis:core", "orbis:elder", "orbis:trork_deserter", "orbis:kweebec_scout", "orbis:trork_scout",
-                "orbis:trork_brute", "orbis:kweebec_guard", "orbis:wild_beast", "orbis:varthen"):
-        A("kill @e[type=%s]" % ent)
+    A("# Remove any previous Orbis entities (core, NPCs, mobs, wildlife) so the build stays clean")
+    A("kill @e[family=orbis]")
     A("")
     A("# Clear the build volume (4 fills, each well under the 1.18 fill limit)")
     A("fill -48 100 -16 -24 114 16 air")
@@ -146,10 +144,18 @@ def start_fn():
         A("summon orbis:wild_beast %d 101 %d" % (x, z))
     for x, z in ((-27, -3), (-27, 3)):
         A("summon orbis:kweebec_guard %d 101 %d" % (x, z))
-    A("# Initialise the Grove Core scores (5 scouts / 2 brutes present, no boss)")
+    A("# Passive wildlife: 3 Grove Rabbits and 2 Meadow Fowl in camp, 2 Sunscale Skinks in the grove")
+    for x, z in ((-7, 7), (7, 7), (-12, 5)):
+        A("summon orbis:grove_rabbit %d 101 %d" % (x, z))
+    for x, z in ((4, 6), (-5, 4)):
+        A("summon orbis:meadow_fowl %d 101 %d" % (x, z))
+    for x, z in ((-18, 4), (-19, -5)):
+        A("summon orbis:sunscale_skink %d 101 %d" % (x, z))
+    A("# Initialise the Grove Core scores (5 scouts / 2 brutes / 2 wild beasts / 7 critters, no boss)")
     core_init = {
         "o_cs": 5, "o_ps": 5, "o_cb": 2, "o_pb": 2, "o_cboss": 0, "o_ds": 0, "o_db": 0,
         "o_breq": 0, "o_bact": 0, "o_adds": 0, "o_addcd": 100, "o_slow": 4,
+        "o_wb": 2, "o_pw": 2, "o_dw": 0, "o_cc": 7, "o_pc": 7, "o_dc": 0,
     }
     for obj, val in core_init.items():
         A("scoreboard players set @e[type=orbis:core] %s %d" % (obj, val))
@@ -159,7 +165,8 @@ def start_fn():
     newp = "execute @s[scores={o_on=0}] ~ ~ ~ "
     init_vals = [("o_quest", 1), ("o_coins", 20), ("o_tokens", 0), ("o_shards", 0), ("o_combat", 1),
                  ("o_cxp", 0), ("o_mining", 1), ("o_mxp", 0), ("o_cdslash", 0), ("o_cdslam", 0),
-                 ("o_cdboon", 0), ("o_cdmine", 0), ("o_hud", 0), ("o_prompt", 0)]
+                 ("o_cdboon", 0), ("o_cdmine", 0), ("o_hud", 0), ("o_prompt", 0),
+                 ("o_hunt", 0), ("o_hk", 0)]
     for obj, val in init_vals:
         A(newp + "scoreboard players set @s %s %d" % (obj, val))
     A(newp + "tag @s add orbis_skill_slash")
@@ -167,17 +174,18 @@ def start_fn():
     A(newp + "enchant @s unbreaking 3")
     A(newp + "give @s stone_pickaxe 1 0")
     A(newp + "give @s bread 4 0")
+    A(newp + "give @s book 1 0")
     A(newp + "scoreboard players set @s o_seen 1")
     A("scoreboard players set @s o_on 1")
     A("tp @s 0 101 7 180 0")
     A("title @s title §2Emerald Grove")
     A("title @s subtitle §7Zone 1 - Orbis")
     A("tellraw @s " + rt("§6§lWelcome to Orbis Grove!\n",
-                         "§fZone 1: §aEmerald Grove§f. Your §bOrbis Blade§f, a pickaxe and §e20 coins§f are yours.\n",
-                         "§7Quest 1: talk to §eElder Kweebec §7under the green roof by the campfire - walk close and tap the chat button.\n",
-                         "§7The actionbar HUD tracks coins, levels and your quest. Type §a/function grove/menu§7 for stats, skills and the guide.\n",
+                         "§fYour §bOrbis Blade§f, a pickaxe, a §dGrove Guide §fbook and §e20 coins §fare yours.\n",
+                         "§7Quest 1: talk to §eElder Kweebec §7by the campfire. The §aKweebec Scout §7has a hunting side quest.\n",
+                         "§7The actionbar shows coins, levels and your current task. Type §a/function grove/menu§7 for stats and help.\n",
                          btn("§b[Menu]", "/function grove/menu"), " ",
-                         btn("§e[Field Guide]", "/function grove/guide"), " ",
+                         btn("§d[Field Guide]", "/function grove/guide"), " ",
                          btn("§b[Skills]", "/function grove/skills")))
     A("playsound random.levelup @s ~ ~ ~ 1 1.1")
     return s
@@ -221,15 +229,15 @@ def guide_fn():
     A = g.append
     A("tellraw @s " + rt(sep("§6§lOrbis Field Guide")))
     A("tellraw @s " + rt("§eStory: §fThe Emerald Grove of Orbis is waking. Elder Kweebec needs a Warden: cull the Trork warband, gather Ember Shards, enter the Sunken Hall and defeat Varthen, the Grove Warden."))
-    A("tellraw @s " + rt("§eQuest chain:\n§f1) Talk to §eElder Kweebec§f (under the green roof).\n§f2) Slay §c5 Trork Scouts§f in the western grove.\n§f3) Gather §68 Ember Shards§f - Scouts carry 1, Brutes carry 2.\n§f4) Enter the §cSunken Hall§f east of camp, across the bridge.\n§f5) Defeat §4Varthen, Grove Warden§f. Reward: coins, tokens, §fWarden's Edge§f (named sword)."))
-    A("tellraw @s " + rt("§eHow to play: §fWalk near an NPC, the glowing Ember Vein (south-west of camp) or into a zone to get chat buttons. Tap a button or type the command shown. Chat buttons: ",
-                         btn("§b[Slash]", "/function grove/skills/slash"), " ",
-                         btn("§6[Slam]", "/function grove/skills/slam"), " ",
-                         btn("§a[Boon]", "/function grove/skills/boon")))
-    A("tellraw @s " + rt("§eSkills and gear:\n§fOrbis Blade §7(starter, free)§f: unlocks §bOrbis Slash§f (Instant Damage II burst, 6 blocks, 7 s cooldown).\n§fTrork Club §7(Trork Deserter, 60 coins)§f: unlocks §6Trork Slam§f (Instant Damage III burst, 5 blocks + Resistance, 12 s cooldown).\n§fKweebec Charm §7(Trork Deserter, 80 coins)§f: unlocks §aNature's Boon§f (heal + regeneration + absorption, 20 s cooldown).\n§7Tokens at the Trork Deserter forge tempered blades."))
-    A("tellraw @s " + rt("§eCoins, shards and XP: §fEach Trork you defeat counts for your quest at once; the Emerald Coins and Ember Shards they drop are your trophy drops. Spend coins at the Trork Deserter. Mine the Ember Vein for coins and Mining XP. Combat XP comes from fallen Trork."))
-    A("tellraw @s " + rt("§eCommands: §f/function grove/start §7(world + camp + start)§f, /function grove/menu, /function grove/skills, /function grove/guide, /function grove/npc/elder, /function grove/npc/shop, /function grove/npc/scout, /function grove/mine, /function grove/camp, /function grove/restock, /function grove/reset, /function grove/skills/slash, /function grove/skills/slam, /function grove/skills/boon"))
-    A("tellraw @s " + rt("§eGood to know: §7Minecraft 1.18.12 has no boss health bar command, so Varthen's boss banner is shown on the actionbar. If you fall or get stuck, run §f/function grove/start§7 - your quest, coins, gear and levels are kept."))
+    A("tellraw @s " + rt("§eQuest chain:\n§f1) Talk to §eElder Kweebec§f (green roof, left of the campfire).\n§f2) Slay §c5 Trork Scouts§f in the western grove.\n§f3) Gather §68 Ember Shards§f - Scouts carry 1, Brutes carry 2.\n§f4) Enter the §cSunken Hall§f east of camp, across the bridge.\n§f5) Defeat §4Varthen, Grove Warden§f. Reward: coins, tokens, §fWarden's Edge§f (named sword)."))
+    A("tellraw @s " + rt("§eControls: §fMove with the left stick or pad and look with the right side of the screen. Tap or hold to mine and attack. Chat buttons run commands for you - tap §a[Talk to Elder]§7, §6[Shop]§7, §a[Talk to Scout]§7 or a skill button, or type the command shown in gray. No key binds or mods are needed."))
+    A("tellraw @s " + rt("§eWhere to go (camp hub at 0, 101, 7):\n§f• §eElder Kweebec§f - green canopy, left of the campfire (-5, -5). Main quest.\n§f• §cTrork Deserter§f - spruce roof with red cloth, right of the campfire (5, -4). Shop and token forge.\n§f• §aKweebec Scout§f - white watch post, north of the campfire (0, -9). Repeatable hunting quest.\n§f• §6Ember Vein§f - glowing boulder south-west of camp (-10, 9). Mine it for coins and Mining XP.\n§f• §aEmerald Grove§f - west gate (x -14). Trork and Wild Beasts live there.\n§f• §cSunken Hall§f - east across the bridge (x 20+). Varthen waits inside."))
+    A("tellraw @s " + rt("§eGrove Guide: §fYou get the §dGrove Guide§f book at the start. It holds no pages on 1.18.12, so read the guide here: type §a/function grove/guide§f any time or tap ", btn("§d[Read Grove Guide]", "/function grove/guide"), "§f. Lost it? The Trork Deserter gives a free spare."))
+    A("tellraw @s " + rt("§eCamp life: §fGrove Rabbits, Meadow Fowl and Sunscale Skinks live around camp and the grove. They drop Emerald Coins plus §fCottontail Pelts§7, §fGrove Plumes§7 and §fSpeckled Eggs§7. The §aKweebec Scout §fgives a repeatable hunt: slay §c3 Wild Beasts§f for §e25 coins§f and §c3 Combat XP§f, then return to him to turn it in."))
+    A("tellraw @s " + rt("§eFor sale (Trork Deserter): §fOrbis Blade §7(80)§f, Groveborn Blade §7(120, tier 2)§f, Trork Club §7(60)§f, Kweebec Charm §7(80)§f, Golden Apple §7(15)§f, Cooked Beef x4 §7(8)§f, Grove Stew §7(20, heals)§f, Swiftroot Bite §7(15, Speed II 30 s)§f, Campfire Kit §7(25)§f. Tokens temper blades. Coins come from quests, the Ember Vein, wildlife and hunts."))
+    A("tellraw @s " + rt("§eSkills: §fOrbis Slash §7(Orbis Blade, free)§f, §6Trork Slam §7(Trork Club)§f, §aNature's Boon §7(Kweebec Charm)§f. Each has a cooldown and a chat button. Combat XP comes from Trork, Wild Beasts and hunts; Mining XP comes from the Ember Vein."))
+    A("tellraw @s " + rt("§eCommands: §f/function grove/start, /function grove/menu, /function grove/guide, /function grove/skills, /function grove/npc/elder, /function grove/npc/shop, /function grove/npc/scout, /function grove/mine, /function grove/camp, /function grove/restock, /function grove/reset. Skills: /function grove/skills/slash, /function grove/skills/slam, /function grove/skills/boon."))
+    A("tellraw @s " + rt("§eGood to know: §7Minecraft 1.18.12 has no boss bar command, so Varthen's banner is on the actionbar. If you fall or get stuck, run §f/function grove/start§7 - your quest, coins, gear and levels are kept."))
     A("tellraw @s " + rt(btn("§a[Menu]", "/function grove/menu"), " ", btn("§b[Skills]", "/function grove/skills"),
                          " ", btn("§a[Return to Camp]", "/function grove/camp")))
     return g
