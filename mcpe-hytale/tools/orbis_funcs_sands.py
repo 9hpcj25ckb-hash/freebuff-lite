@@ -266,6 +266,7 @@ def _spend(obj, cost, err, body):
     ]
     for b in body:
         lines.append(ex1(ok, b))
+    lines.append(ex1(ok, "scoreboard players add @s o_trades 1"))
     lines.append(ex1(ok, "scoreboard players remove @s %s %d" % (obj, cost)))
     return lines
 
@@ -281,6 +282,7 @@ def shop_blade_fn():
                   ["replaceitem entity @s slot.weapon.mainhand 0 diamond_axe 1 0",
                    "enchant @s unbreaking 3",
                    "enchant @s sharpness 2",
+                   "execute @s[scores={o_tier=..2}] ~ ~ ~ scoreboard players set @s o_tier 3",
                    "tellraw @s " + rt("§aPurchased §6Sandreaver§a! §7Tier-3 desert blade, now in your main hand (Unbreaking III + Sharpness II). It replaces your previous main-hand item."),
                    "playsound random.orb @s ~ ~ ~ 1 1.2"])
 
@@ -331,6 +333,7 @@ def shop_wyrmfang_fn():
         ex1(ok, "scoreboard players set @s o_zwc 1"),
         ex1("@s[scores={o_on=1,o_zwc=1,o_coins=100..}]", "scoreboard players remove @s o_coins 100"),
         ex1(flag, "scoreboard players remove @s o_ws 3"),
+        ex1("@s[scores={o_on=1,o_zwc=1}]", "scoreboard players add @s o_trades 1"),
         ex1(flag, "scoreboard players set @s o_zwc 0"),
     ]
 
