@@ -39,7 +39,8 @@ class Sim:
         self.entities = []
         self.objectives = set()
         self.log = []
-        self.world = {"gate_open": False, "boss_summoned": 0, "sgate_open": False, "wyrm_summoned": 0, "commands": 0}
+        self.world = {"gate_open": False, "boss_summoned": 0, "sgate_open": False, "wyrm_summoned": 0, "commands": 0,
+                      "setblocks": {}, "fills": []}
         self.errors = []
         self.fn_calls = {}
         self.depth = 0
@@ -54,7 +55,7 @@ class Sim:
     def mk_entity(self, etype, pos):
         short = etype.split(":")[1]
         e = {"etype": etype, "name": etype, "pos": [float(v) for v in pos], "scores": {}, "tags": set(),
-             "hp": float(HP.get(short, 20))}
+             "hp": float(HP.get(short, 20)), "effects": {}, "armor": {}}
         self.entities.append(e)
         return e
 
@@ -250,8 +251,7 @@ class Sim:
                         e["hp"] = min(20.0, e["hp"] + 4 * (2 ** amp))
                         e["effects"]["instant_health"] = amp
                 else:
-                    if e["etype"] == "player":
-                        e["effects"][eff] = amp
+                    e.setdefault("effects", {})[eff] = amp
             return
         if cmd == "enchant":
             for e in self.select(toks[1], ctx):
@@ -264,7 +264,7 @@ class Sim:
             return
         if cmd == "replaceitem":
             for e in self.select(toks[2], ctx):
-                if toks[3] == "slot.armor.chest":
+                if toks[3].startswith("slot.armor."):
                     e.setdefault("armor", {})[toks[3]] = (toks[5], int(toks[6]), int(toks[7]))
                 else:
                     e["mainhand"] = (toks[5], int(toks[6]), int(toks[7]))
@@ -292,6 +292,7 @@ class Sim:
         if cmd == "fill":
             x1, y1, z1, x2, y2, z2 = [int(t) for t in toks[1:7]]
             block = toks[7]
+            self.world["fills"].append((x1, y1, z1, x2, y2, z2, block))
             if x1 == x2 == 30 and (y1, y2, z1, z2) == (101, 102, -1, 1):
                 if block == "air":
                     self.world["gate_open"] = True
@@ -303,7 +304,10 @@ class Sim:
                 elif block.startswith("sandstone"):
                     self.world["sgate_open"] = False
             return
-        if cmd in ("setblock", "gamerule", "difficulty", "time", "weather", "setworldspawn"):
+        if cmd == "setblock":
+            self.world["setblocks"][(int(toks[1]), int(toks[2]), int(toks[3]))] = toks[4]
+            return
+        if cmd in ("gamerule", "difficulty", "time", "weather", "setworldspawn"):
             return
         self.errors.append("unhandled command: " + cmd)
 
