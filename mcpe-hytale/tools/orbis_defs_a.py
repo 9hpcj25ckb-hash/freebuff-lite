@@ -31,6 +31,9 @@ OBJECTIVES = [
     "o_z3q", "o_fm", "o_fkey", "o_z3", "o_z3c", "o_wh", "o_cdrend", "o_wkc", "o_dgc",
     # v1.3 Frostvault: Sunken Hall dungeon (player scores)
     "o_dg", "o_dfc", "o_dc1", "o_dc2", "o_dwk",
+    # v1.3 Frostvault: Grove Core scores (zone 3 + dungeon)
+    "o_z3p", "o_zfl", "o_zfp", "o_zfd", "o_ziw", "o_zss",
+    "o_dgp", "o_door", "o_dwv", "o_dgact", "o_dl", "o_di", "o_dpl", "o_dpi", "o_dk", "o_p1", "o_p2",
     # v1.4 Deepworks: ore + materials + crafting
     "o_dusk", "o_gild", "o_star", "o_mined", "o_orn", "o_orncd", "o_crf", "o_craft", "o_tier", "o_trades",
     "o_lightkit", "o_deepglow",
