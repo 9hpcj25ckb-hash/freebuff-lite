@@ -40,7 +40,7 @@ class Sim:
         self.objectives = set()
         self.log = []
         self.world = {"gate_open": False, "boss_summoned": 0, "sgate_open": False, "wyrm_summoned": 0, "commands": 0,
-                      "setblocks": {}, "fills": []}
+                      "setblocks": {}, "fills": [], "blocks": {}}
         self.errors = []
         self.fn_calls = {}
         self.depth = 0
@@ -61,6 +61,10 @@ class Sim:
 
     def by_type(self, etype):
         return [e for e in self.entities if e["etype"] == etype]
+
+    def block_at(self, x, y, z):
+        """Block name at an integer position (v1.4: fill/setblock are tracked; air is the default)."""
+        return self.world["blocks"].get((int(x), int(y), int(z)), "air")
 
     def msgs(self):
         return [m[1] for m in self.log]
@@ -185,13 +189,21 @@ class Sim:
 
     def run_cmd(self, line, ctx):
         self.world["commands"] += 1
-        if self.world["commands"] > 400000:
+        if self.world["commands"] > 2500000:
             raise RuntimeError("command runaway")
         toks = V.split_tokens(line)
         if not toks:
             return
         cmd = toks[0]
         if cmd == "execute":
+            # v1.4: old-style block check: execute <sel> <x> <y> <z> detect <bx> <by> <bz> <block> <data> <cmd>
+            md = re.match(r"^execute (\S+) (\S+) (\S+) (\S+) detect (\S+) (\S+) (\S+) (\S+) (\S+) (.+)$", line)
+            if md:
+                block = self.block_at(md.group(5), md.group(6), md.group(7))
+                if block == md.group(8):
+                    for e in self.select(md.group(1), ctx):
+                        self.run_cmd(md.group(10), {"executor": e, "pos": list(e["pos"])})
+                return
             m = re.match(r"^execute (\S+) (\S+) (\S+) (\S+) (.+)$", line)
             if not m:
                 self.errors.append("bad execute: " + line[:80])
@@ -252,6 +264,8 @@ class Sim:
                         e["effects"]["instant_health"] = amp
                 else:
                     e.setdefault("effects", {})[eff] = amp
+                    if len(toks) > 3 and toks[3].isdigit():
+                        e.setdefault("durations", {})[eff] = int(toks[3])
             return
         if cmd == "enchant":
             for e in self.select(toks[1], ctx):
@@ -293,6 +307,14 @@ class Sim:
             x1, y1, z1, x2, y2, z2 = [int(t) for t in toks[1:7]]
             block = toks[7]
             self.world["fills"].append((x1, y1, z1, x2, y2, z2, block))
+            # v1.4: track the block world so detect checks behave like in game
+            for bx in range(min(x1, x2), max(x1, x2) + 1):
+                for by in range(min(y1, y2), max(y1, y2) + 1):
+                    for bz in range(min(z1, z2), max(z1, z2) + 1):
+                        if block == "air":
+                            self.world["blocks"].pop((bx, by, bz), None)
+                        else:
+                            self.world["blocks"][(bx, by, bz)] = block
             if x1 == x2 == 30 and (y1, y2, z1, z2) == (101, 102, -1, 1):
                 if block == "air":
                     self.world["gate_open"] = True
@@ -305,7 +327,12 @@ class Sim:
                     self.world["sgate_open"] = False
             return
         if cmd == "setblock":
-            self.world["setblocks"][(int(toks[1]), int(toks[2]), int(toks[3]))] = toks[4]
+            key = (int(toks[1]), int(toks[2]), int(toks[3]))
+            self.world["setblocks"][key] = toks[4]
+            if toks[4] == "air":
+                self.world["blocks"].pop(key, None)
+            else:
+                self.world["blocks"][key] = toks[4]
             return
         if cmd in ("gamerule", "difficulty", "time", "weather", "setworldspawn"):
             return
