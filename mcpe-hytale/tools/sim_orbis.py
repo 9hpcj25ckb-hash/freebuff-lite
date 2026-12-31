@@ -215,8 +215,10 @@ def main():
     scenario_main()
     from sim_scenarios import scenario_rearm_and_reset
     from sim_camp import scenario_camp_life
+    from sim_sands import scenario_sands_all
     scenario_rearm_and_reset()
     scenario_camp_life()
+    scenario_sands_all()
     bad = 0
     for o in ALL_SIMS:
         for e in o.errors:

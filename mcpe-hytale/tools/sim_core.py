@@ -39,13 +39,15 @@ class Sim:
         self.entities = []
         self.objectives = set()
         self.log = []
-        self.world = {"gate_open": False, "boss_summoned": 0, "commands": 0}
+        self.world = {"gate_open": False, "boss_summoned": 0, "sgate_open": False, "wyrm_summoned": 0, "commands": 0}
         self.errors = []
+        self.fn_calls = {}
+        self.depth = 0
         ALL_SIMS.append(self)
 
     def mk_player(self, name="Nirab", pos=(0, 64, 0)):
         p = {"etype": "player", "name": name, "pos": list(pos), "scores": {}, "tags": set(),
-             "hp": 20.0, "mainhand": None, "ench": {}, "inv": {}, "effects": {}}
+             "hp": 20.0, "mainhand": None, "ench": {}, "inv": {}, "effects": {}, "armor": {}}
         self.entities.append(p)
         return p
 
@@ -159,13 +161,22 @@ class Sim:
             ents = ents[:c] if c >= 0 else ents[c:]
         return ents
 
-    def run_fn(self, name, player=None):
+    def run_fn(self, name, player=None, ctx=None):
         if name not in self.funcs:
             self.errors.append("missing function " + name)
             return
-        ctx = {"executor": player, "pos": list(player["pos"]) if player else [0.0, 0.0, 0.0]}
-        for line in self.funcs[name]:
-            self.run_cmd(line, ctx)
+        self.fn_calls[name] = self.fn_calls.get(name, 0) + 1
+        if self.depth > 8:
+            self.errors.append("function recursion too deep: " + name)
+            return
+        if ctx is None:
+            ctx = {"executor": player, "pos": list(player["pos"]) if player else [0.0, 0.0, 0.0]}
+        self.depth += 1
+        try:
+            for line in self.funcs[name]:
+                self.run_cmd(line, ctx)
+        finally:
+            self.depth -= 1
 
     def tick(self, n=1):
         for _ in range(n):
@@ -253,13 +264,21 @@ class Sim:
             return
         if cmd == "replaceitem":
             for e in self.select(toks[2], ctx):
-                e["mainhand"] = (toks[5], int(toks[6]), int(toks[7]))
-                e["ench"] = {}
+                if toks[3] == "slot.armor.chest":
+                    e.setdefault("armor", {})[toks[3]] = (toks[5], int(toks[6]), int(toks[7]))
+                else:
+                    e["mainhand"] = (toks[5], int(toks[6]), int(toks[7]))
+                    e["ench"] = {}
+            return
+        if cmd == "function":
+            self.run_fn(toks[1], None, ctx)
             return
         if cmd == "summon":
             e = self.mk_entity(toks[1], (float(toks[2]), float(toks[3]), float(toks[4])))
             if toks[1] == "orbis:varthen":
                 self.world["boss_summoned"] += 1
+            if toks[1] == "orbis:sand_wyrm":
+                self.world["wyrm_summoned"] += 1
             return
         if cmd == "kill":
             for e in self.select(toks[1], ctx):
@@ -278,6 +297,11 @@ class Sim:
                     self.world["gate_open"] = True
                 elif block == "stonebrick":
                     self.world["gate_open"] = False
+            if x1 == x2 == 108 and (y1, y2, z1, z2) == (101, 102, -1, 1):
+                if block == "air":
+                    self.world["sgate_open"] = True
+                elif block.startswith("sandstone"):
+                    self.world["sgate_open"] = False
             return
         if cmd in ("setblock", "gamerule", "difficulty", "time", "weather", "setworldspawn"):
             return
