@@ -7,7 +7,9 @@ from orbis_funcs import rt, btn, ex1, sep, sc, tick_fn, sands_tick_fn
 from orbis_funcs_world import (start_fn, menu_fn, guide_fn, camp_fn, skills_fn,
                                slash_fn, slam_fn, boon_fn, mine_fn)
 from orbis_funcs_sands import build_sands_functions
-from orbis_funcs_frost import build_frost_functions, rend_fn
+from orbis_funcs_frost import build_frost_functions
+from orbis_funcs_skills import rend_fn  # v1.4: Frost Rend moved to orbis_funcs_skills (perks)
+from orbis_funcs_deep import build_deep_functions  # v1.4: Deepworks (mine, workbench, achievements)
 
 
 # ---------------------------------------------------------------------------
@@ -126,6 +128,7 @@ def _spend_fn(obj, cost, err_text, label_ok, body_before_deduct):
     ]
     for b in body_before_deduct:
         lines.append(ex1(ok, b))
+    lines.append(ex1(ok, "scoreboard players add @s o_trades 1"))
     lines.append(ex1(ok, "scoreboard players remove @s %s %d" % (obj, cost)))
     return lines
 
@@ -141,6 +144,7 @@ def shop_buy_blade_fn():
                      "blade",
                      ["replaceitem entity @s slot.weapon.mainhand 0 diamond_sword 1 0",
                       "enchant @s unbreaking 3",
+                      "execute @s[scores={o_tier=..0}] ~ ~ ~ scoreboard players set @s o_tier 1",
                       "tellraw @s " + rt("§aPurchased §bOrbis Blade§a! §7It is now in your main hand (Unbreaking III). It replaces your previous main-hand item."),
                       "playsound random.orb @s ~ ~ ~ 1 1.3"])
 
@@ -152,6 +156,7 @@ def shop_buy_groveblade_fn():
                      ["replaceitem entity @s slot.weapon.mainhand 0 iron_sword 1 0",
                       "enchant @s unbreaking 3",
                       "enchant @s sharpness 1",
+                      "execute @s[scores={o_tier=..1}] ~ ~ ~ scoreboard players set @s o_tier 2",
                       "tellraw @s " + rt("§aPurchased §aGroveborn Blade§a! §7Tier 2 blade, now in your main hand (Unbreaking III + Sharpness I). It replaces your previous main-hand item."),
                       "playsound random.orb @s ~ ~ ~ 1 1.3"])
 
@@ -247,6 +252,7 @@ def shop_forge_edge_fn():
                      ["replaceitem entity @s slot.weapon.mainhand 0 netherite_sword 1 0",
                       "enchant @s unbreaking 3",
                       "enchant @s sharpness 2",
+                      "execute @s[scores={o_tier=..3}] ~ ~ ~ scoreboard players set @s o_tier 4",
                       "tellraw @s " + rt("§dForged §fWarden's Edge§d: Unbreaking III + Sharpness II. It replaces your main-hand item."),
                       "playsound random.anvil_land @s ~ ~ ~ 1 0.9"])
 
@@ -275,7 +281,15 @@ def reset_fn():
                      ("o_zwc", 0), ("o_zkc", 0), ("o_ws", 0),
                      ("o_z3q", 0), ("o_fm", 0), ("o_fkey", 0), ("o_z3", 0), ("o_z3c", 0), ("o_wh", 0),
                      ("o_cdrend", 0), ("o_wkc", 0), ("o_dgc", 0), ("o_dg", 0), ("o_dfc", 0),
-                     ("o_dc1", 0), ("o_dc2", 0), ("o_dwk", 0)):
+                     ("o_dc1", 0), ("o_dc2", 0), ("o_dwk", 0),
+                     # v1.4 Deepworks: ore, crafting, tiers, trades, perks, achievements
+                     ("o_dusk", 0), ("o_gild", 0), ("o_star", 0), ("o_mined", 0), ("o_orn", 0), ("o_orncd", 0),
+                     ("o_crf", 0), ("o_craft", 0), ("o_tier", 1), ("o_trades", 0), ("o_lightkit", 0), ("o_deepglow", 0),
+                     ("o_sl", 0), ("o_sm", 0), ("o_bn", 0), ("o_rd", 0),
+                     ("o_pk1", 0), ("o_pk2", 0), ("o_pk3", 0), ("o_pk4", 0), ("o_pk5", 0), ("o_pk6", 0), ("o_pk7", 0), ("o_pk8", 0),
+                     ("o_kills", 0), ("o_vz2", 0), ("o_vz3", 0), ("o_acnt", 0),
+                     ("o_a1", 0), ("o_a2", 0), ("o_a3", 0), ("o_a4", 0), ("o_a5", 0), ("o_a6", 0), ("o_a7", 0), ("o_a8", 0),
+                     ("o_a9", 0), ("o_a10", 0)):
         lines.append("scoreboard players set @s %s %d" % (obj, val))
     for tag in ("orbis_skill_slash", "orbis_skill_slam", "orbis_skill_boon", "orbis_in_grove", "orbis_in_dungeon",
                 "orbis_nomad_near", "orbis_strider_near", "orbis_skill_rend"):
@@ -334,4 +348,5 @@ def build_functions():
     }
     funcs.update(build_sands_functions())
     funcs.update(build_frost_functions())
+    funcs.update(build_deep_functions())
     return funcs
