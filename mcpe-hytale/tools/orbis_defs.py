@@ -179,7 +179,7 @@ CLIENT = {
     "kweebec_guard": {"material": "entity_alphatest", "anim": "humanoid", "scale": None},
     "wild_beast": {"material": "entity_alphatest", "anim": "beast", "scale": None},
     "grove_rabbit": {"material": "entity_alphatest", "anim": "beast", "scale": None},
-    "meadow_fowl": {"material": "entity_alphatest", "anim": "beast", "scale": None},
+    "meadow_fowl": {"material": "entity_alphatest", "anim": None, "scale": None},
     "sunscale_skink": {"material": "entity_alphatest", "anim": "beast", "scale": None},
     "varthen": {"material": "entity_alphatest", "anim": "humanoid", "scale": "1.5"},
 }
