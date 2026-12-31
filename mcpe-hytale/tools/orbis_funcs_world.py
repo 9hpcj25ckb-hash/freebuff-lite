@@ -1,0 +1,324 @@
+"""Orbis Grove - start, menu, guide, camp, skills and mining function generators (part 2 of 3).
+
+Uses the rawtext/execute helpers from orbis_funcs.py.
+"""
+from orbis_funcs import rt, btn, ex1, sep, sc, obj_add_lines
+
+
+# ---------------------------------------------------------------------------
+# start.mcfunction
+# ---------------------------------------------------------------------------
+
+def start_fn():
+    s = []
+    A = s.append
+    A("# Orbis Grove - start / rebuild the Emerald Grove. Run as a player: /function grove/start")
+    A("# World settings (chat feedback is silenced so functions do not spam the HUD)")
+    A("gamerule sendCommandFeedback false")
+    A("gamerule doMobSpawning false")
+    A("gamerule keepInventory true")
+    A("gamerule doWeatherCycle false")
+    A("difficulty normal")
+    A("time set day")
+    A("weather clear")
+    A("setworldspawn 0 101 7")
+    A("")
+    A("# Scoreboard objectives (all dummy; re-adding an existing objective fails harmlessly)")
+    s.extend(obj_add_lines())
+    A("")
+    A("# Remove any previous Orbis entities so the build stays clean")
+    for ent in ("orbis:core", "orbis:elder", "orbis:trork_deserter", "orbis:kweebec_scout", "orbis:trork_scout",
+                "orbis:trork_brute", "orbis:kweebec_guard", "orbis:wild_beast", "orbis:varthen"):
+        A("kill @e[type=%s]" % ent)
+    A("")
+    A("# Clear the build volume (4 fills, each well under the 1.18 fill limit)")
+    A("fill -48 100 -16 -24 114 16 air")
+    A("fill -23 100 -16 1 114 16 air")
+    A("fill 2 100 -16 26 114 16 air")
+    A("fill 27 100 -16 49 114 16 air")
+    A("")
+    A("# Platforms at y=100")
+    A("fill -46 100 -14 14 100 14 grass 0")
+    A("fill 15 100 -2 19 100 2 stonebrick 0")
+    A("fill 20 100 -14 48 100 14 stonebrick 0")
+    A("")
+    A("# Paths and plaza")
+    A("fill -35 100 -5 -29 100 5 stonebrick 1")
+    A("fill -36 100 -1 14 100 1 cobblestone 0")
+    A("fill -2 100 2 2 100 9 stonebrick 0")
+    A("fill 21 100 -1 36 100 1 stonebrick 1")
+    for x, z in ((-10, 0), (10, 0), (-22, 0), (-40, 0), (0, 8)):
+        A("setblock %d 100 %d glowstone 0" % (x, z))
+    A("")
+    A("# Camp hub: campfire, seats, three roofed posts")
+    A("setblock 0 100 2 campfire 0")
+    A("setblock -2 101 2 log 0")
+    A("setblock 2 101 2 log 0")
+    A("# Elder pavilion (green canopy)")
+    for x, z in ((-9, -9), (-1, -9), (-9, -2), (-1, -2)):
+        A("fill %d 101 %d %d 102 %d log 0" % (x, z, x, z))
+        A("setblock %d 103 %d glowstone 0" % (x, z))
+    A("fill -10 104 -10 0 104 -1 planks 0")
+    A("fill -9 105 -9 -1 105 -2 wool 13")
+    A("# Trork Deserter shop (spruce roof, red cloth)")
+    for x, z in ((3, -9), (8, -9), (3, -3), (8, -3)):
+        A("fill %d 101 %d %d 102 %d log 1" % (x, z, x, z))
+        A("setblock %d 103 %d glowstone 0" % (x, z))
+    A("fill 2 104 -10 9 104 -2 planks 1")
+    A("fill 3 105 -9 8 105 -3 wool 14")
+    A("fill 4 101 -6 7 101 -6 planks 1")
+    A("setblock 5 102 -6 wool 14")
+    A("# Kweebec Scout watch post (white roof)")
+    for x, z in ((-2, -11), (2, -11), (-2, -7), (2, -7)):
+        A("fill %d 101 %d %d 102 %d log 0" % (x, z, x, z))
+        A("setblock %d 103 %d glowstone 0" % (x, z))
+    A("fill -3 104 -12 3 104 -6 wool 8")
+    A("fill -2 105 -11 2 105 -7 wool 0")
+    A("")
+    A("# Camp trees (oak, canopy y=105..107)")
+    for x, z in ((-11, -11), (11, -11), (-11, 11), (11, 11)):
+        A("fill %d 101 %d %d 104 %d log 0" % (x, z, x, z))
+        A("fill %d 105 %d %d 105 %d leaves 0" % (x - 2, z - 2, x + 2, z + 2))
+        A("fill %d 106 %d %d 106 %d leaves 0" % (x - 1, z - 1, x + 1, z + 1))
+        A("setblock %d 107 %d leaves 0" % (x, z))
+    A("# Grove trees (spruce, taller, canopy y=107..109)")
+    for x, z in ((-44, -11), (-43, 10), (-33, -12), (-32, 11), (-24, -10), (-23, 10)):
+        A("fill %d 101 %d %d 106 %d log 1" % (x, z, x, z))
+        A("fill %d 107 %d %d 107 %d leaves 1" % (x - 2, z - 2, x + 2, z + 2))
+        A("fill %d 108 %d %d 108 %d leaves 1" % (x - 1, z - 1, x + 1, z + 1))
+        A("setblock %d 109 %d leaves 1" % (x, z))
+    A("")
+    A("# Fences: outer perimeter of grove + camp, camp/grove border, bridge rails")
+    A("fill -46 101 -14 14 101 -14 fence 0")
+    A("fill -46 101 14 14 101 14 fence 0")
+    A("fill -46 101 -13 -46 101 13 fence 0")
+    A("fill 14 101 -13 14 101 13 fence 0")
+    A("fill 14 101 -1 14 101 1 air")
+    A("fill -14 101 -13 -14 101 13 fence 0")
+    A("fill -14 101 -1 -14 101 1 air")
+    A("fill 15 101 -2 19 101 -2 fence 0")
+    A("fill 15 101 2 19 101 2 fence 0")
+    A("# Invisible barrier layer at head height above every outer fence and bridge rail")
+    A("fill -46 102 -14 14 102 -14 barrier 0")
+    A("fill -46 102 14 14 102 14 barrier 0")
+    A("fill -46 102 -13 -46 102 13 barrier 0")
+    A("fill 14 102 -13 14 102 13 barrier 0")
+    A("fill 14 102 -1 14 102 1 air")
+    A("fill 15 102 -2 19 102 -2 barrier 0")
+    A("fill 15 102 2 19 102 2 barrier 0")
+    A("")
+    A("# The Sunken Hall: floor, outer walls, roof, entrance")
+    A("fill 20 101 -14 48 106 -14 stonebrick 0")
+    A("fill 20 101 14 48 106 14 stonebrick 0")
+    A("fill 20 101 -13 20 106 13 stonebrick 0")
+    A("fill 48 101 -13 48 106 13 stonebrick 0")
+    A("fill 20 101 -1 20 102 1 air")
+    A("fill 20 107 -14 48 107 14 stonebrick 1")
+    for x, z in ((23, -9), (23, 0), (23, 9), (33, -8), (33, 8), (40, 0), (45, -8), (45, 8)):
+        A("setblock %d 107 %d glowstone 0" % (x, z))
+    A("# Arena floor pattern and glowstone markers")
+    A("fill 37 100 -3 43 100 3 polished_blackstone_bricks 0")
+    A("fill 39 100 -1 41 100 1 stonebrick 3")
+    for x, z in ((37, 0), (43, 0), (40, -3), (40, 3)):
+        A("setblock %d 100 %d glowstone 0" % (x, z))
+    A("# Dividing wall with the sealed gate (chiseled frame + cracked stone gate)")
+    A("fill 30 101 -13 30 106 13 stonebrick 0")
+    A("fill 30 101 -2 30 103 -2 stonebrick 3")
+    A("fill 30 101 2 30 103 2 stonebrick 3")
+    A("fill 30 103 -1 30 103 1 stonebrick 3")
+    A("fill 30 101 -1 30 102 1 stonebrick 2")
+    A("# Arena pillars with glowstone caps")
+    for x, z in ((34, -9), (34, 9), (46, -9), (46, 9)):
+        A("fill %d 101 %d %d 106 %d stonebrick 1" % (x, z, x, z))
+        A("setblock %d 106 %d glowstone 0" % (x, z))
+    A("")
+    A("# Invisible Grove Core (holds mob counts + boss state) and the three camp NPCs")
+    A("summon orbis:core 0 101 5")
+    A("summon orbis:elder -5 101 -5")
+    A("summon orbis:trork_deserter 5 101 -4")
+    A("summon orbis:kweebec_scout 0 101 -9")
+    A("# Grove population: 5 Trork Scouts, 2 Trork Brutes, 2 Wild Beasts, 2 Kweebec Guards")
+    for x, z in ((-21, -6), (-22, 5), (-29, -8), (-30, 7), (-39, 0)):
+        A("summon orbis:trork_scout %d 101 %d" % (x, z))
+    for x, z in ((-43, -3), (-35, 3)):
+        A("summon orbis:trork_brute %d 101 %d" % (x, z))
+    for x, z in ((-38, -8), (-37, 8)):
+        A("summon orbis:wild_beast %d 101 %d" % (x, z))
+    for x, z in ((-27, -3), (-27, 3)):
+        A("summon orbis:kweebec_guard %d 101 %d" % (x, z))
+    A("# Initialise the Grove Core scores (5 scouts / 2 brutes present, no boss)")
+    core_init = {
+        "o_cs": 5, "o_ps": 5, "o_cb": 2, "o_pb": 2, "o_cboss": 0, "o_ds": 0, "o_db": 0,
+        "o_breq": 0, "o_bact": 0, "o_adds": 0, "o_addcd": 100, "o_slow": 4,
+    }
+    for obj, val in core_init.items():
+        A("scoreboard players set @e[type=orbis:core] %s %d" % (obj, val))
+    A("")
+    A("# Player setup: new players get the starter kit; existing players keep their progress")
+    A("scoreboard players add @s o_on 0")
+    newp = "execute @s[scores={o_on=0}] ~ ~ ~ "
+    init_vals = [("o_quest", 1), ("o_coins", 20), ("o_tokens", 0), ("o_shards", 0), ("o_combat", 1),
+                 ("o_cxp", 0), ("o_mining", 1), ("o_mxp", 0), ("o_cdslash", 0), ("o_cdslam", 0),
+                 ("o_cdboon", 0), ("o_cdmine", 0), ("o_hud", 0), ("o_prompt", 0)]
+    for obj, val in init_vals:
+        A(newp + "scoreboard players set @s %s %d" % (obj, val))
+    A(newp + "tag @s add orbis_skill_slash")
+    A(newp + "replaceitem entity @s slot.weapon.mainhand 0 diamond_sword 1 0")
+    A(newp + "enchant @s unbreaking 3")
+    A(newp + "give @s stone_pickaxe 1 0")
+    A(newp + "give @s bread 4 0")
+    A(newp + "scoreboard players set @s o_seen 1")
+    A("scoreboard players set @s o_on 1")
+    A("tp @s 0 101 7 180 0")
+    A("title @s title §2Emerald Grove")
+    A("title @s subtitle §7Zone 1 - Orbis")
+    A("tellraw @s " + rt("§6§lWelcome to Orbis Grove!\n",
+                         "§fZone 1: §aEmerald Grove§f. Your §bOrbis Blade§f, a pickaxe and §e20 coins§f are yours.\n",
+                         "§7Quest 1: talk to §eElder Kweebec §7under the green roof by the campfire - walk close and tap the chat button.\n",
+                         "§7The actionbar HUD tracks coins, levels and your quest. Type §a/function grove/menu§7 for stats, skills and the guide.\n",
+                         btn("§b[Menu]", "/function grove/menu"), " ",
+                         btn("§e[Field Guide]", "/function grove/guide"), " ",
+                         btn("§b[Skills]", "/function grove/skills")))
+    A("playsound random.levelup @s ~ ~ ~ 1 1.1")
+    return s
+
+
+# ---------------------------------------------------------------------------
+# Menu / guide / camp / skills
+# ---------------------------------------------------------------------------
+
+def menu_fn():
+    m = []
+    A = m.append
+    A("tellraw @s " + rt(sep("§6§lOrbis Grove")))
+    A("tellraw @s " + rt("§eCoins: §f", sc("o_coins"), " §8| §eTokens: §f", sc("o_tokens"),
+                         " §8| §6Ember Shards: §f", sc("o_shards")))
+    A("tellraw @s " + rt("§cCombat Lv §f", sc("o_combat"), " §8(§7", sc("o_cxp"), "§7/5 XP) §8| §bMining Lv §f",
+                         sc("o_mining"), " §8(§7", sc("o_mxp"), "§7/4 XP)"))
+    A("tellraw @s " + rt("§7Started: §f", sc("o_on"), " §8| §7Quest step: §f", sc("o_quest")))
+    A(ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§7You have not started the adventure yet. ",
+                                                     btn("§a[Begin Adventure]", "/function grove/start"))))
+    quests = {
+        1: rt("§6Quest 1: §fTalk to §eElder Kweebec §fby the campfire."),
+        2: rt("§6Quest 2: §fSlay all §c5 Trork Scouts §fin the western grove."),
+        3: rt("§6Quest 3: §fGather §68 Ember Shards§f (you have §e", sc("o_shards"), "§f/8)."),
+        4: rt("§6Quest 4: §fEnter the §cSunken Hall §feast of camp, across the bridge."),
+        5: rt("§6Quest 5: §fDefeat §4Varthen, Grove Warden§f in the Sunken Hall!"),
+        6: rt("§aQuest complete: §fthe Emerald Grove is saved! Varthen has fallen."),
+    }
+    for q, line in quests.items():
+        A(ex1("@s[scores={o_on=1,o_quest=%d}]" % q, "tellraw @s " + line))
+    A("tellraw @s " + rt("§7Tip: §f", btn("§b[Skills]", "/function grove/skills"), " ",
+                         btn("§d[Field Guide]", "/function grove/guide"), " ",
+                         btn("§a[Return to Camp]", "/function grove/camp"), " ",
+                         btn("§e[NPC: Elder]", "/function grove/npc/elder"), " ",
+                         btn("§6[Shop]", "/function grove/npc/shop")))
+    return m
+
+
+def guide_fn():
+    g = []
+    A = g.append
+    A("tellraw @s " + rt(sep("§6§lOrbis Field Guide")))
+    A("tellraw @s " + rt("§eStory: §fThe Emerald Grove of Orbis is waking. Elder Kweebec needs a Warden: cull the Trork warband, gather Ember Shards, enter the Sunken Hall and defeat Varthen, the Grove Warden."))
+    A("tellraw @s " + rt("§eQuest chain:\n§f1) Talk to §eElder Kweebec§f (under the green roof).\n§f2) Slay §c5 Trork Scouts§f in the western grove.\n§f3) Gather §68 Ember Shards§f - Scouts carry 1, Brutes carry 2.\n§f4) Enter the §cSunken Hall§f east of camp, across the bridge.\n§f5) Defeat §4Varthen, Grove Warden§f. Reward: coins, tokens, §fWarden's Edge§f (named sword)."))
+    A("tellraw @s " + rt("§eHow to play: §fWalk near an NPC, the glowing Ember Vein (south-west of camp) or into a zone to get chat buttons. Tap a button or type the command shown. Chat buttons: ",
+                         btn("§b[Slash]", "/function grove/skills/slash"), " ",
+                         btn("§6[Slam]", "/function grove/skills/slam"), " ",
+                         btn("§a[Boon]", "/function grove/skills/boon")))
+    A("tellraw @s " + rt("§eSkills and gear:\n§fOrbis Blade §7(starter, free)§f: unlocks §bOrbis Slash§f (Instant Damage II burst, 6 blocks, 7 s cooldown).\n§fTrork Club §7(Trork Deserter, 60 coins)§f: unlocks §6Trork Slam§f (Instant Damage III burst, 5 blocks + Resistance, 12 s cooldown).\n§fKweebec Charm §7(Trork Deserter, 80 coins)§f: unlocks §aNature's Boon§f (heal + regeneration + absorption, 20 s cooldown).\n§7Tokens at the Trork Deserter forge tempered blades."))
+    A("tellraw @s " + rt("§eCoins, shards and XP: §fEach Trork you defeat counts for your quest at once; the Emerald Coins and Ember Shards they drop are your trophy drops. Spend coins at the Trork Deserter. Mine the Ember Vein for coins and Mining XP. Combat XP comes from fallen Trork."))
+    A("tellraw @s " + rt("§eCommands: §f/function grove/start §7(world + camp + start)§f, /function grove/menu, /function grove/skills, /function grove/guide, /function grove/npc/elder, /function grove/npc/shop, /function grove/npc/scout, /function grove/mine, /function grove/camp, /function grove/restock, /function grove/reset, /function grove/skills/slash, /function grove/skills/slam, /function grove/skills/boon"))
+    A("tellraw @s " + rt("§eGood to know: §7Minecraft 1.18.12 has no boss health bar command, so Varthen's boss banner is shown on the actionbar. If you fall or get stuck, run §f/function grove/start§7 - your quest, coins, gear and levels are kept."))
+    A("tellraw @s " + rt(btn("§a[Menu]", "/function grove/menu"), " ", btn("§b[Skills]", "/function grove/skills"),
+                         " ", btn("§a[Return to Camp]", "/function grove/camp")))
+    return g
+
+
+def camp_fn():
+    return [
+        ex1("@s[scores={o_on=1}]", "tp @s 0 101 7 180 0"),
+        ex1("@s[scores={o_on=1}]", "tellraw @s " + rt("§7You return to the camp.")),
+        ex1("@s[scores={o_on=1}]", "playsound random.orb @s ~ ~ ~ 1 1.2"),
+        ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§7Start the adventure first: §a/function grove/start")),
+    ]
+
+
+def skills_fn():
+    return [
+        "tellraw @s " + rt(sep("§6§lSkills"), "\n§7Tap a skill or type its command. Cooldowns apply."),
+        "tellraw @s " + rt(btn("§b[Orbis Slash]", "/function grove/skills/slash"),
+                           " §7- Instant Damage II burst in 6 blocks, 7 s cooldown §8(Orbis Blade, starter)"),
+        "tellraw @s " + rt(btn("§6[Trork Slam]", "/function grove/skills/slam"),
+                           " §7- Instant Damage III burst in 5 blocks + Resistance, 12 s cooldown §8(Trork Club, shop)"),
+        "tellraw @s " + rt(btn("§a[Nature's Boon]", "/function grove/skills/boon"),
+                           " §7- heal + regeneration + absorption, 20 s cooldown §8(Kweebec Charm, shop)"),
+        "tellraw @s " + rt("§7Commands: §f/function grove/skills/slash §7| §f/function grove/skills/slam §7| §f/function grove/skills/boon\n",
+                           btn("§e[Menu]", "/function grove/menu"), " ", btn("§d[Field Guide]", "/function grove/guide")),
+    ]
+
+
+def _skill_fn(tag, cd_obj, cd_ticks, locked_msg, recharge_msg, cast_cmd, cast_lines, ok_msg):
+    """Build a player-run skill function. State checks come first; cooldown is set last."""
+    lines = []
+    A = lines.append
+    A(ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§7Start the adventure first: §a/function grove/start")))
+    A(ex1("@s[tag=!%s,scores={o_on=1}]" % tag, "tellraw @s " + rt(locked_msg)))
+    A(ex1("@s[tag=%s,scores={o_on=1,%s=1..}]" % (tag, cd_obj), "tellraw @s " + rt(recharge_msg)))
+    ok = "@s[tag=%s,scores={o_on=1,%s=..0}]" % (tag, cd_obj)
+    for cmd in cast_cmd:
+        A(ex1(ok, cmd))
+    A(ex1(ok, "tellraw @s " + rt(ok_msg)))
+    A(ex1(ok, "scoreboard players set @s %s %d" % (cd_obj, cd_ticks)))
+    return lines
+
+
+def slash_fn():
+    return _skill_fn(
+        "orbis_skill_slash", "o_cdslash", 140,
+        "§cYou have not learned Orbis Slash yet.",
+        "§7Orbis Slash is still recharging.",
+        ["effect @e[family=monster,r=6] instant_damage 1 1 true",
+         "particle minecraft:critical_hit_emitter ~ ~1 ~",
+         "playsound mob.ravager.bite @s ~ ~ ~ 1 1.2"],
+        None, "§b>> §fOrbis Slash! §7(Instant Damage II to monsters within 6 blocks)")
+
+
+def slam_fn():
+    return _skill_fn(
+        "orbis_skill_slam", "o_cdslam", 240,
+        "§cYou have not learned Trork Slam. §7Buy the §6Trork Club §7from the Trork Deserter (60 coins).",
+        "§7Trork Slam is still recharging.",
+        ["effect @e[family=monster,r=5] instant_damage 1 2 true",
+         "effect @s resistance 4 0 true",
+         "particle minecraft:explosion_manual ~ ~ ~",
+         "playsound mob.ravager.roar @s ~ ~ ~ 1 1.3"],
+        None, "§6>> §fTrork Slam! §7(Instant Damage III in 5 blocks + brief Resistance)")
+
+
+def boon_fn():
+    return _skill_fn(
+        "orbis_skill_boon", "o_cdboon", 400,
+        "§cYou have not learned Nature's Boon. §7Buy the §aKweebec Charm §7from the Trork Deserter (80 coins).",
+        "§7Nature's Boon is still recharging.",
+        ["effect @s instant_health 1 1 true",
+         "effect @s regeneration 6 1 true",
+         "effect @s absorption 12 1 true",
+         "particle minecraft:heart_particle ~ ~1 ~",
+         "playsound note.pling @s ~ ~ ~ 1 1.4"],
+        None, "§a>> §fNature's Boon! §7(Wounds healed, regeneration and absorption granted)")
+
+
+def mine_fn():
+    near = "@s[x=-10,y=101,z=9,r=4,scores={o_on=1,"
+    return [
+        ex1(near + "o_cdmine=1..}]", "tellraw @s " + rt("§7The Ember Vein is cooling down...")),
+        ex1(near + "o_cdmine=..0}]", "scoreboard players add @s o_mxp 1"),
+        ex1(near + "o_cdmine=..0}]", "scoreboard players add @s o_coins 2"),
+        ex1(near + "o_cdmine=..0}]", "particle minecraft:critical_hit_emitter ~ ~1 ~"),
+        ex1(near + "o_cdmine=..0}]", "playsound dig.stone @s ~ ~ ~ 1 1.1"),
+        ex1(near + "o_cdmine=..0}]", "tellraw @s " + rt("§6>> §fYou strike the Ember Vein: §e+2 coins§7, §b+1 Mining XP§7.")),
+        ex1(near + "o_cdmine=..0}]", "scoreboard players set @s o_cdmine 30"),
+        ex1("@s[scores={o_on=1,o_cdmine=..0},x=-10,y=101,z=9,rm=5]",
+            "tellraw @s " + rt("§cStand next to the glowing Ember Vein boulder at the south-west of camp.")),
+    ]
