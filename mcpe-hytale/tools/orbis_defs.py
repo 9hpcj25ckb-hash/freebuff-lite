@@ -1,7 +1,7 @@
 """Orbis Grove - static data tables (manifests, entities, loot, lang, textures)."""
 import json
 
-VERSION = [1, 0, 0]
+VERSION = [1, 1, 0]
 MIN_ENGINE = [1, 18, 0]
 
 UUIDS = {
@@ -19,6 +19,7 @@ OBJECTIVES = [
     "o_hud", "o_prompt", "o_seen",
     "o_cs", "o_cb", "o_cboss", "o_ps", "o_pb", "o_ds", "o_db",
     "o_breq", "o_bact", "o_adds", "o_addcd", "o_slow", "o_aoecd",
+    "o_hk", "o_hunt", "o_wb", "o_pw", "o_dw", "o_cc", "o_pc", "o_dc",
 ]
 
 # Block ids that exist in Minecraft Bedrock 1.18.11/1.18.12 (legacy numeric
@@ -46,6 +47,8 @@ ITEM_IDS = {
     "diamond_sword", "iron_axe", "golden_sword", "netherite_sword",
     "gold_nugget", "blaze_powder", "golden_apple", "cooked_beef",
     "bread", "stone_pickaxe",
+    "iron_sword", "book", "mushroom_stew", "cookie", "campfire",
+    "feather", "egg", "leather",
 }
 
 # Verified 1.18-era sound ids.
@@ -137,6 +140,24 @@ ENTITIES = [
         "loot": "wild_beast",
     },
     {
+        "short": "grove_rabbit", "id": "orbis:grove_rabbit", "kind": "critter",
+        "families": _families("orbis", "critter", "animal", "mob"), "hp": 4,
+        "collision": (0.45, 0.5), "speed": 0.28, "follow": 8,
+        "loot": "grove_rabbit",
+    },
+    {
+        "short": "meadow_fowl", "id": "orbis:meadow_fowl", "kind": "critter",
+        "families": _families("orbis", "critter", "animal", "mob"), "hp": 4,
+        "collision": (0.4, 0.7), "speed": 0.22, "follow": 8,
+        "loot": "meadow_fowl",
+    },
+    {
+        "short": "sunscale_skink", "id": "orbis:sunscale_skink", "kind": "critter",
+        "families": _families("orbis", "critter", "animal", "mob"), "hp": 5,
+        "collision": (0.7, 0.45), "speed": 0.3, "follow": 8,
+        "loot": "sunscale_skink",
+    },
+    {
         "short": "varthen", "id": "orbis:varthen", "kind": "hostile",
         "families": _families("orbis", "trork", "monster", "boss", "mob"), "hp": 180,
         "collision": (1.0, 2.9), "attack": 4, "speed": 0.25, "follow": 18,
@@ -157,6 +178,9 @@ CLIENT = {
     "trork_brute": {"material": "entity_alphatest", "anim": "humanoid", "scale": "1.3"},
     "kweebec_guard": {"material": "entity_alphatest", "anim": "humanoid", "scale": None},
     "wild_beast": {"material": "entity_alphatest", "anim": "beast", "scale": None},
+    "grove_rabbit": {"material": "entity_alphatest", "anim": "beast", "scale": None},
+    "meadow_fowl": {"material": "entity_alphatest", "anim": "beast", "scale": None},
+    "sunscale_skink": {"material": "entity_alphatest", "anim": "beast", "scale": None},
     "varthen": {"material": "entity_alphatest", "anim": "humanoid", "scale": "1.5"},
 }
 
@@ -187,13 +211,16 @@ def bp_entity(ent):
         comps["minecraft:navigation.walk"] = {"can_path_over_water": True, "avoid_damage_blocks": True}
         comps["minecraft:jump.static"] = {}
         comps["minecraft:follow_range"] = {"value": ent["follow"]}
-        comps["minecraft:attack"] = {"damage": ent["attack"]}
         if ent.get("kbr"):
             comps["minecraft:knockback_resistance"] = {"value": ent["kbr"]}
         if ent.get("loot"):
             comps["minecraft:loot"] = {"table": "loot_tables/entities/%s.json" % ent["loot"]}
         player_filter = {"test": "is_family", "subject": "other", "value": "player"}
-        if kind == "hostile":
+        if kind == "critter":
+            # Passive wildlife: wanders, looks at players, never attacks.
+            comps["minecraft:behavior.random_stroll"] = {"priority": 6, "speed_multiplier": 0.7}
+            comps["minecraft:behavior.look_at_player"] = {"priority": 7, "look_distance": 5.0, "probability": 0.04}
+        elif kind == "hostile":
             comps["minecraft:behavior.hurt_by_target"] = {"priority": 1}
             comps["minecraft:behavior.nearest_attackable_target"] = {
                 "priority": 2,
@@ -208,6 +235,7 @@ def bp_entity(ent):
             comps["minecraft:behavior.look_at_player"] = {"priority": 7, "look_distance": 6.0, "probability": 0.02}
         elif kind == "neutral":
             # Kweebec Guard: never attacks first, only fights back when hurt.
+            comps["minecraft:attack"] = {"damage": ent["attack"]}
             comps["minecraft:behavior.hurt_by_target"] = {"priority": 1}
             comps["minecraft:behavior.melee_attack"] = {"priority": 2, "speed_multiplier": 1.0, "track_target": True}
             comps["minecraft:behavior.random_stroll"] = {"priority": 6, "speed_multiplier": 0.7}
@@ -318,10 +346,24 @@ LOOT_TABLES = {
         _pool("blaze_powder", 3, 3),
         _pool("golden_apple", 1, 1),
     ]},
+    "grove_rabbit": {"pools": [
+        _pool("leather", 1, 1),
+        _pool("gold_nugget", 1, 2),
+    ]},
+    "meadow_fowl": {"pools": [
+        _pool("feather", 1, 2),
+        _pool("egg", 1, 1),
+        _pool("gold_nugget", 1, 1),
+    ]},
+    "sunscale_skink": {"pools": [
+        _pool("gold_nugget", 2, 3),
+        _pool("leather", 1, 1),
+    ]},
 }
 
 LOOT_ITEM_IDS = {
     "gold_nugget", "blaze_powder", "nether_star", "golden_apple",
+    "feather", "egg", "leather",
 }
 
 # RP texture overrides at vanilla item texture paths (16x16 each).
@@ -332,6 +374,13 @@ ITEM_TEXTURES = {
     "textures/items/netherite_sword.png": "wardens_edge",
     "textures/items/gold_nugget.png": "emerald_coin",
     "textures/items/blaze_powder.png": "ember_shard",
+    "textures/items/iron_sword.png": "groveborn",
+    "textures/items/book.png": "grove_guide",
+    "textures/items/mushroom_stew.png": "grove_stew",
+    "textures/items/cookie.png": "swiftroot",
+    "textures/items/feather.png": "grove_plume",
+    "textures/items/egg.png": "speckled_egg",
+    "textures/items/leather.png": "cottontail_pelt",
 }
 
 ASSET_COPIES = {
@@ -341,6 +390,13 @@ ASSET_COPIES = {
     "emerald_coin": "assets/items/emerald_coin.png",
     "ember_shard": "assets/items/ember_shard.png",
     "wardens_edge": "assets/items/wardens_edge.png",
+    "groveborn": "assets/items/groveborn_blade.png",
+    "grove_guide": "assets/items/grove_guide.png",
+    "grove_stew": "assets/items/grove_stew.png",
+    "swiftroot": "assets/items/swiftroot_bite.png",
+    "grove_plume": "assets/items/grove_plume.png",
+    "speckled_egg": "assets/items/speckled_egg.png",
+    "cottontail_pelt": "assets/items/cottontail_pelt.png",
 }
 
 LANG_LINES = [
@@ -360,6 +416,15 @@ LANG_LINES = [
     "item.blazePowder.name=Ember Shard",
     "item.nether_star.name=Warden's Heart",
     "item.netherStar.name=Warden's Heart",
+    "item.iron_sword.name=Groveborn Blade",
+    "item.swordIron.name=Groveborn Blade",
+    "item.book.name=Grove Guide",
+    "item.mushroom_stew.name=Grove Stew",
+    "item.mushroomStew.name=Grove Stew",
+    "item.cookie.name=Swiftroot Bite",
+    "item.feather.name=Grove Plume",
+    "item.egg.name=Speckled Egg",
+    "item.leather.name=Cottontail Pelt",
     "",
     "## Custom entities",
     "entity.orbis:core.name=Grove Core",
@@ -370,6 +435,9 @@ LANG_LINES = [
     "entity.orbis:trork_brute.name=Trork Brute",
     "entity.orbis:kweebec_guard.name=Kweebec Guard",
     "entity.orbis:wild_beast.name=Wild Beast",
+    "entity.orbis:grove_rabbit.name=Grove Rabbit",
+    "entity.orbis:meadow_fowl.name=Meadow Fowl",
+    "entity.orbis:sunscale_skink.name=Sunscale Skink",
     "entity.orbis:varthen.name=Varthen, Grove Warden",
     "",
 ]
