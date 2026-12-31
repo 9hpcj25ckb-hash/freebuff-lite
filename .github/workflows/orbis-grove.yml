@@ -42,4 +42,4 @@ jobs:
             gh release create orbis-v1 --target "$GITHUB_SHA" --title "Orbis Grove v1 - Emerald Grove (MCPE 1.18.12)" --notes "$NOTES" --latest=false
           fi
           gh release upload orbis-v1 mcpe-hytale/dist/OrbisGrove.mcaddon --clobber
-          gh release view orbis-v1 --json url,isLatest,assets
+          gh release view orbis-v1 --json url,targetCommitish,assets
