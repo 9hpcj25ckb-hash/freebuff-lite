@@ -250,10 +250,12 @@ def main():
     from sim_camp import scenario_camp_life
     from sim_sands import scenario_sands_all
     from sim_frost import scenario_frost_all
+    from sim_deep import scenario_deep_all
     scenario_rearm_and_reset()
     scenario_camp_life()
     scenario_sands_all()
     scenario_frost_all()
+    scenario_deep_all()
     bad = 0
     for o in ALL_SIMS:
         for e in o.errors:
