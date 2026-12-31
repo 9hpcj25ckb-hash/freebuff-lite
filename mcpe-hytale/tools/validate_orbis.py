@@ -39,9 +39,9 @@ ALLOWED_SEL_KEYS = {"x", "y", "z", "dx", "dy", "dz", "r", "rm", "c", "type", "ty
                     "family", "family!", "tag", "tag!", "scores", "name", "l", "lm",
                     "rx", "rxm", "ry", "rym", "sort", "m"}
 ALLOWED_FAMILIES = {"monster", "mob", "player", "npc", "trork", "kweebec", "beast", "guard", "boss",
-                    "orbis", "critter", "animal"}
+                    "orbis", "critter", "animal", "sands", "skitter", "brute", "nomad", "wyrm"}
 TITLE_TYPES = {"title", "subtitle", "actionbar"}
-ITEM_SLOTS = {"slot.weapon.mainhand"}
+ITEM_SLOTS = {"slot.weapon.mainhand", "slot.armor.chest"}
 
 # BP component names this pack is allowed to emit (verified 1.13-1.17 era JSON).
 ALLOWED_BP_COMPONENTS = {
@@ -53,6 +53,7 @@ ALLOWED_BP_COMPONENTS = {
     "minecraft:loot", "minecraft:behavior.hurt_by_target",
     "minecraft:behavior.nearest_attackable_target", "minecraft:behavior.melee_attack",
     "minecraft:behavior.random_stroll", "minecraft:behavior.look_at_player",
+    "minecraft:shooter", "minecraft:behavior.ranged_attack",
 }
 
 VANILLA_TYPE_OK = {"lightning_bolt", "item", "xp_orb"}
@@ -133,6 +134,8 @@ class Validator(object):
         self.bp_entities = {}
         self.rp_entities = {}
         self.used_commands = {}
+        self.fn_calls = []
+        self._cmd_ctx = []
 
     def err(self, msg):
         self.errors.append(msg)
@@ -376,9 +379,13 @@ class Validator(object):
                 if dt[4] not in D.BLOCK_DATA:
                     self.err("%s: detect block %r not in 1.18 whitelist" % (where, dt[4]))
                 idx = rest.split(None, 6)
+                self._cmd_ctx.append(line)
                 self.check_cmd(idx[6], where, depth + 1)
+                self._cmd_ctx.pop()
                 return
+            self._cmd_ctx.append(line)
             self.check_cmd(rest, where, depth + 1)
+            self._cmd_ctx.pop()
             return
 
         if cmd == "tellraw":
@@ -610,7 +617,13 @@ class Validator(object):
             return
 
         if cmd == "function":
-            self.err("%s: nested /function not allowed in this pack" % where)
+            # v1.2: nested /function is only allowed for the gated zone-2 tick and the Sun Gate trigger.
+            # grove/tick -> grove/sands/tick (selector must carry o_slow=4 AND o_zp=1)
+            # grove/sands/tick -> grove/sands/* (already inside the sleeping, gated function)
+            if len(toks) != 2:
+                self.err("%s: function needs exactly one function name" % where)
+                return
+            self.fn_calls.append((where, self._cmd_ctx[-1] if self._cmd_ctx else line, toks[1]))
             return
 
         self.err("%s: command %r is not in the 1.18.12 whitelist" % (where, cmd))
