@@ -7,6 +7,7 @@ from orbis_funcs import rt, btn, ex1, sep, sc, tick_fn, sands_tick_fn
 from orbis_funcs_world import (start_fn, menu_fn, guide_fn, camp_fn, skills_fn,
                                slash_fn, slam_fn, boon_fn, mine_fn)
 from orbis_funcs_sands import build_sands_functions
+from orbis_funcs_frost import build_frost_functions, rend_fn
 
 
 # ---------------------------------------------------------------------------
@@ -271,10 +272,13 @@ def reset_fn():
                      ("o_cdslash", 0), ("o_cdslam", 0), ("o_cdboon", 0), ("o_cdmine", 0),
                      ("o_hud", 0), ("o_prompt", 0), ("o_seen", 1), ("o_hunt", 0), ("o_hk", 0),
                      ("o_zq", 0), ("o_zsh", 0), ("o_zfw", 0), ("o_z2", 0), ("o_zws", 0),
-                     ("o_zwc", 0), ("o_zkc", 0), ("o_ws", 0)):
+                     ("o_zwc", 0), ("o_zkc", 0), ("o_ws", 0),
+                     ("o_z3q", 0), ("o_fm", 0), ("o_fkey", 0), ("o_z3", 0), ("o_z3c", 0), ("o_wh", 0),
+                     ("o_cdrend", 0), ("o_wkc", 0), ("o_dgc", 0), ("o_dg", 0), ("o_dfc", 0),
+                     ("o_dc1", 0), ("o_dc2", 0), ("o_dwk", 0)):
         lines.append("scoreboard players set @s %s %d" % (obj, val))
     for tag in ("orbis_skill_slash", "orbis_skill_slam", "orbis_skill_boon", "orbis_in_grove", "orbis_in_dungeon",
-                "orbis_nomad_near"):
+                "orbis_nomad_near", "orbis_strider_near", "orbis_skill_rend"):
         lines.append("tag @s remove %s" % tag)
     lines.append("tellraw @s " + rt("§eYour Orbis Grove progress has been reset (the world and the Trork stay). §fRun §a/function grove/start§f to begin again."))
     return lines
@@ -326,6 +330,8 @@ def build_functions():
         "grove/reset": reset_fn(),
         "grove/restock": restock_fn(),
         "grove/sands/tick": sands_tick_fn(),
+        "grove/skills/rend": rend_fn(),
     }
     funcs.update(build_sands_functions())
+    funcs.update(build_frost_functions())
     return funcs
