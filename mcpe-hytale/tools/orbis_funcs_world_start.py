@@ -1,5 +1,6 @@
 """Orbis Grove - start.mcfunction generator (part 2a of 3)."""
 from orbis_funcs import rt, btn, ex1, sep, sc, obj_add_lines
+from orbis_funcs_deep import mine_build_lines, NEW_SCORES
 
 
 def start_fn():
@@ -69,7 +70,7 @@ def start_fn():
     A("fill -2 105 -11 2 105 -7 wool 0")
     A("")
     A("# Camp trees (oak, canopy y=105..107)")
-    for x, z in ((-11, -11), (11, -11), (-11, 11), (11, 11)):
+    for x, z in ((-11, -11), (11, -11), (-11, 11), (-8, 12)):
         A("fill %d 101 %d %d 104 %d log 0" % (x, z, x, z))
         A("fill %d 105 %d %d 105 %d leaves 0" % (x - 2, z - 2, x + 2, z + 2))
         A("fill %d 106 %d %d 106 %d leaves 0" % (x - 1, z - 1, x + 1, z + 1))
@@ -139,6 +140,8 @@ def start_fn():
     A("setblock 22 101 11 chest 0")
     for x, z in ((22, -9), (22, 9), (28, 0), (36, 0), (44, 0)):
         A("setblock %d 106 %d glowstone 0" % (x, z))
+    A("")
+    s.extend(mine_build_lines())
     A("")
     A("# Sands Wayfinder at the grove gate (west) + sandstone waystones marking the road to Howling Sands")
     A("fill -13 101 -2 -13 102 -2 sandstone 1")
@@ -296,6 +299,9 @@ def start_fn():
     for obj in ("o_z3q", "o_fm", "o_fkey", "o_z3", "o_z3c", "o_wh", "o_cdrend", "o_wkc", "o_dgc",
                 "o_dg", "o_dfc", "o_dc1", "o_dc2", "o_dwk"):
         A("scoreboard players add @s %s 0" % obj)
+    A("# v1.3 -> v1.4 update: create missing Deepworks scores with 0 (existing scores are never reset)")
+    for obj in NEW_SCORES:
+        A("scoreboard players add @s %s 0" % obj)
     newp = "execute @s[scores={o_on=0}] ~ ~ ~ "
     init_vals = [("o_quest", 1), ("o_coins", 20), ("o_tokens", 0), ("o_shards", 0), ("o_combat", 1),
                  ("o_cxp", 0), ("o_mining", 1), ("o_mxp", 0), ("o_cdslash", 0), ("o_cdslam", 0),
@@ -305,9 +311,19 @@ def start_fn():
                  ("o_zwc", 0), ("o_zkc", 0), ("o_ws", 0),
                  ("o_z3q", 0), ("o_fm", 0), ("o_fkey", 0), ("o_z3", 0), ("o_z3c", 0), ("o_wh", 0),
                  ("o_cdrend", 0), ("o_wkc", 0), ("o_dgc", 0), ("o_dg", 0), ("o_dfc", 0),
-                 ("o_dc1", 0), ("o_dc2", 0), ("o_dwk", 0)]
+                 ("o_dc1", 0), ("o_dc2", 0), ("o_dwk", 0),
+                 ("o_dusk", 0), ("o_gild", 0), ("o_star", 0), ("o_mined", 0), ("o_orn", 0), ("o_orncd", 0),
+                 ("o_crf", 0), ("o_craft", 0), ("o_tier", 1), ("o_trades", 0), ("o_lightkit", 0), ("o_deepglow", 0),
+                 ("o_sl", 0), ("o_sm", 0), ("o_bn", 0), ("o_rd", 0),
+                 ("o_pk1", 0), ("o_pk2", 0), ("o_pk3", 0), ("o_pk4", 0), ("o_pk5", 0), ("o_pk6", 0), ("o_pk7", 0), ("o_pk8", 0),
+                 ("o_kills", 0), ("o_vz2", 0), ("o_vz3", 0), ("o_acnt", 0),
+                 ("o_a1", 0), ("o_a2", 0), ("o_a3", 0), ("o_a4", 0), ("o_a5", 0), ("o_a6", 0), ("o_a7", 0), ("o_a8", 0),
+                 ("o_a9", 0), ("o_a10", 0)]
     for obj, val in init_vals:
         A(newp + "scoreboard players set @s %s %d" % (obj, val))
+    A("# v1.4 tier backfill: finished players (quest 6) hold the tier-4 Warden's Edge; everyone else starts at tier 1")
+    A("execute @s[scores={o_tier=..0,o_quest=..5}] ~ ~ ~ scoreboard players set @s o_tier 1")
+    A("execute @s[scores={o_tier=..3,o_quest=6}] ~ ~ ~ scoreboard players set @s o_tier 4")
     A(newp + "tag @s add orbis_skill_slash")
     A(newp + "replaceitem entity @s slot.weapon.mainhand 0 diamond_sword 1 0")
     A(newp + "enchant @s unbreaking 3")
@@ -325,6 +341,7 @@ def start_fn():
                          "§6Zone 2 - Howling Sands: §ftalk to the §bSands Wayfinder §7at the grove gate (west, x -12), or type §a/function grove/travel/sands§f. Return with §a/function grove/travel/camp§f.\n",
                          "§bZone 3 - Borea: §fagain the §bSands Wayfinder §7(pick §b[Travel: Borea]§f) or §a/function grove/travel/borea§f. §7Frostsage Yrsa's 3-step chain forges the §bFrost Key§f; Frost Trader Skadi sells frost gear.\n",
                          "§bSunken Hall rework: §f5 rooms east of camp - two side rooms with packs and chests, a key room, then the arena door (needs the §bFrost Key§f), §b3 waves§f and Varthen. The final chest pays a §bone-time first-clear bonus§f and smaller repeat rewards.\n",
+                         "§bDeepworks (v1.4): §fmine ore in the 3-layer mine under the Grove (stair at §f10 101 10..12§b), craft at the §6Workbench§f in camp (12 101 8), unlock §d2 perks per skill§f and earn §e10 achievements§f. Open §a/function grove/craft§f or §a/function grove/guide§f.\n",
                          "§7The actionbar shows coins, levels and your current task. Type §a/function grove/menu§7 for stats and help.\n",
                          btn("§b[Menu]", "/function grove/menu"), " ",
                          btn("§d[Field Guide]", "/function grove/guide"), " ",
