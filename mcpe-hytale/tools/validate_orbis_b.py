@@ -6,9 +6,14 @@ point used by build_orbis.py (python3 mcpe-hytale/tools/validate_orbis_b.py).
 """
 from validate_orbis import *  # noqa: F401,F403
 
-# v1 had 124 command lines in grove/tick; v1.1 must not add more per-tick work.
+# v1 had 124 command lines in grove/tick; v1.1 and v1.2 must stay at or under that.
 TICK_LINE_BUDGET = 124
+# v1.1 ran 70 every-tick lines in grove/tick; v1.2 must not add every-tick work.
+TICK_EVERY_TICK_BUDGET = 70
 CRITTER_IDS = {"orbis:grove_rabbit", "orbis:meadow_fowl", "orbis:sunscale_skink"}
+RANGED_IDS = {"orbis:sand_skitter"}
+NEUTRAL_IDS = {"orbis:dune_nomad"}
+BOSS_IDS = {"orbis:varthen", "orbis:sand_wyrm"}
 
 
 class Validator(Validator):  # noqa: F811
@@ -78,6 +83,58 @@ class Validator(Validator):  # noqa: F811
             self.stats["tick_command_lines"] = len(tick_lines)
             if len(tick_lines) > TICK_LINE_BUDGET:
                 self.err("grove/tick has %d command lines; budget is %d (same as v1)" % (len(tick_lines), TICK_LINE_BUDGET))
+            # Lines that execute every tick do NOT carry the slow-clock selector matching o_slow=4.
+            slow = [l for l in tick_lines if "scores={o_slow=4" in l]
+            every = [l for l in tick_lines if "scores={o_slow=4" not in l]
+            self.stats["tick_every_tick_lines"] = len(every)
+            self.stats["tick_slow_lines"] = len(slow)
+            if len(every) > TICK_EVERY_TICK_BUDGET:
+                self.err("grove/tick has %d every-tick lines; budget is %d (v1.1)" % (len(every), TICK_EVERY_TICK_BUDGET))
+            # ---- v1.2 zone-2 sleep gate: static checks ----
+            call = "execute @e[type=orbis:core,scores={o_slow=4,o_zp=1}] ~ ~ ~ function grove/sands/tick"
+            if tick_lines.count(call) != 1:
+                self.err("grove/tick must call grove/sands/tick exactly once through the o_slow=4,o_zp=1 gate line")
+            for need in (
+                "scoreboard players set @s o_z2 0" ,
+                "scoreboard players set @a[scores={o_on=1},x=86,y=101,z=0,r=38] o_z2 1",
+                "scoreboard players set @s o_zp 0",
+                "scoreboard players set @e[type=orbis:core] o_zp 1",
+            ):
+                hits = [l for l in slow if need in l]
+                if len(hits) != 1:
+                    self.err("zone-2 gate line missing or duplicated in grove/tick slow block: %r" % need)
+            for l in slow:
+                if "o_z2 1" in l and "x=86,y=101,z=0,r=38" not in l:
+                    self.err("o_z2=1 is only allowed from the zone-2 position check (x=86,y=101,z=0,r=38): %s" % l[:90])
+            if any(l.startswith("tag ") or "tag @a" in l for l in tick_lines if "orbis_in_sands" in l):
+                self.err("unexpected orbis_in_sands tag handling in grove/tick (zone 2 must stay score-gated)")
+        # ---- nested function policy (grove/tick -> grove/sands/tick -> grove/sands/gate) ----
+        for where, line, target in self.fn_calls:
+            fn = where.split(":")[0]
+            if fn.endswith(".mcfunction"):
+                fn = fn[:-len(".mcfunction")]
+            if target not in self.funcs:
+                self.err("%s: function call to unknown function %r" % (where, target))
+                continue
+            if fn == "grove/tick":
+                if target != "grove/sands/tick":
+                    self.err("%s: grove/tick may only call grove/sands/tick" % where)
+                if "o_slow=4" not in line or "o_zp=1" not in line or "execute @e[type=orbis:core" not in line:
+                    self.err("%s: tick->zone-2 call must be gated by o_slow=4 AND o_zp=1 on the Grove Core" % where)
+            elif fn == "grove/sands/tick":
+                if not target.startswith("grove/sands/"):
+                    self.err("%s: grove/sands/tick may only call grove/sands/* functions" % where)
+            else:
+                self.err("%s: nested /function is only allowed in grove/tick and grove/sands/tick" % where)
+        sands_src = os.path.join(fdir, "grove", "sands", "tick.mcfunction")
+        if os.path.exists(sands_src):
+            with open(sands_src, "r", encoding="utf-8") as f:
+                sands_lines = [l for l in f.read().splitlines() if l.strip() and not l.lstrip().startswith("#")]
+            self.stats["sands_tick_lines"] = len(sands_lines)
+            if any("o_slow" in l for l in sands_lines):
+                self.err("grove/sands/tick must not re-check the slow clock (it is only called on slow ticks)")
+        else:
+            self.err("BP/functions/grove/sands/tick.mcfunction missing (zone-2 slow tick)")
         tick_path = os.path.join(fdir, "tick.json")
         if tick_path not in self.json_docs:
             self.err("BP/functions/tick.json missing or invalid")
@@ -86,6 +143,8 @@ class Validator(Validator):  # noqa: F811
             if not isinstance(vals, list) or not vals:
                 self.err("tick.json must have a non-empty values list")
             else:
+                if vals != ["grove/tick"]:
+                    self.err("tick.json must list only grove/tick (zone-2 work hangs off its gated call): got %r" % (vals,))
                 for v in vals:
                     if v not in self.funcs:
                         self.err("tick.json references missing function %r" % v)
@@ -263,7 +322,10 @@ class Validator(Validator):  # noqa: F811
                       "item.netherite_sword.name", "item.gold_nugget.name", "item.blaze_powder.name",
                       "item.nether_star.name", "item.iron_sword.name", "item.book.name",
                       "item.mushroom_stew.name", "item.cookie.name", "item.feather.name",
-                      "item.egg.name", "item.leather.name"}
+                      "item.egg.name", "item.leather.name", "item.diamond_axe.name", "item.bow.name",
+                      "item.arrow.name", "item.trident.name", "item.iron_chestplate.name",
+                      "item.honey_bottle.name", "item.prismarine_shard.name", "item.prismarine_crystals.name",
+                      "item.blaze_rod.name"}
             for k in sorted(modern):
                 if k not in keys:
                     self.err("lang missing item rename key %s" % k)
@@ -275,7 +337,7 @@ class Validator(Validator):  # noqa: F811
         ent_files = [p for p in self.walk(edir) if p.endswith(".json")] if os.path.isdir(edir) else []
         allowed_behavior_keys = {"priority", "speed_multiplier", "track_target", "must_see", "reselect_targets",
                                  "within_radius", "must_see_forget_duration", "entity_types", "look_distance",
-                                 "probability"}
+                                 "probability", "attack_interval", "attack_radius", "attack_radius_min"}
         for p in ent_files:
             doc = self.json_docs.get(p)
             if doc is None:
@@ -334,6 +396,28 @@ class Validator(Validator):  # noqa: F811
                                 flt = et.get("filters", {})
                                 if flt.get("test") != "is_family" or flt.get("subject") != "other":
                                     self.err("%s: entity_types filter must be is_family/other" % ident)
+            if ident in RANGED_IDS:
+                if comps.get("minecraft:shooter", {}).get("def") not in ("minecraft:arrow", "minecraft:snowball"):
+                    self.err("%s: ranged mob needs minecraft:shooter with a 1.18 projectile" % ident)
+                ra = comps.get("minecraft:behavior.ranged_attack", {})
+                if not ra:
+                    self.err("%s: ranged mob needs minecraft:behavior.ranged_attack" % ident)
+                if "minecraft:behavior.nearest_attackable_target" not in comps:
+                    self.err("%s: ranged mob needs nearest_attackable_target" % ident)
+                if isinstance(ra.get("attack_radius"), (int, float)) and isinstance(ra.get("attack_radius_min"), (int, float)):
+                    if not ra["attack_radius_min"] < ra["attack_radius"]:
+                        self.err("%s: ranged attack_radius_min must be below attack_radius" % ident)
+            if ident in NEUTRAL_IDS:
+                if "minecraft:behavior.nearest_attackable_target" in comps:
+                    self.err("%s: neutral desert mob must not hunt players (no nearest_attackable_target)" % ident)
+                if "minecraft:behavior.hurt_by_target" not in comps or "minecraft:behavior.melee_attack" not in comps:
+                    self.err("%s: neutral desert mob must fight back when hurt" % ident)
+                if "minecraft:shooter" in comps:
+                    self.err("%s: neutral desert mob must not shoot" % ident)
+            if ident in BOSS_IDS:
+                fams = comps.get("minecraft:type_family", {}).get("family", [])
+                if "boss" not in fams or "monster" not in fams:
+                    self.err("%s: boss must be in families boss and monster" % ident)
             if ident in CRITTER_IDS:
                 if "minecraft:attack" in comps:
                     self.err("%s: critter must not have an attack component" % ident)
@@ -483,7 +567,8 @@ def main(argv):
         zp = argv[3] if len(argv) >= 4 else None
     errors, stats = validate_build(bp, rp, zp)
     print("== Orbis Grove validation ==")
-    for k in ("json_files", "functions", "command_lines", "tick_command_lines", "bp_entities", "client_entities",
+    for k in ("json_files", "functions", "command_lines", "tick_command_lines", "tick_every_tick_lines",
+              "tick_slow_lines", "sands_tick_lines", "bp_entities", "client_entities",
               "item_textures", "loot_tables", "lang_keys", "uuids"):
         if k in stats:
             print("  %-16s %s" % (k + ":", stats[k]))
