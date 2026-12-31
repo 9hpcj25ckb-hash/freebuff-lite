@@ -34,7 +34,7 @@ Cold highland north of the Grove, built by `/function grove/start` with vanilla 
 | Build volume | x −24..24, z −74..−32, y 100..110, floor/walk y=100/101 | 2 air fills, snow floor fill, packed-ice road `x −1..1, z −74..−32`, camp plaza `x −8..8, z −42..−34` |
 | Rim | all four edges | 2-high `packed_ice` walls at x=±24 and z=−74/−32 |
 | Pond, outcrops, spruces | pond `x 12..18, z −66..−60` (`ice`); outcrops at `(-18,-70) (-12,-48) (-20,-36) (10,-64) (18,-36)` (stone + snow layer); ice spires `(-22,-54) (-21,-66) (22,-48)`; 6 snow spruces | cover + landmarks |
-| Camp | campfire `(0,100,-38)`, log seats, waystones `(±3,101..102,-34)` | Yrsa's blue tent `x −8..0, z −44..−36`; Skadi's ice-blue awning `x 21..9, z −44..−36`; counter planks `(2..6,101,-38)` |
+| Camp | campfire `(0,100,-38)`, log seats, waystones `(±3,101..102,-34)` | Yrsa's blue tent `x −8..0, z −44..−36`; Skadi's ice-blue awning `x 1..9, z −44..−36`; counter planks `(2..6,101,-38)` |
 | NPCs | Frostsage Yrsa `(-4,101,-40)`; Frost Trader Skadi `(4,101,-40)` | quest chain / shop |
 | Spawns | 5 Frost Leapers `(-12,-56) (10,-58) (-6,-66) (14,-68) (2,-71)`; 2 Ice Wardens `(-16,-64) (16,-54)`; 2 Snow Striders `(-14,-46) (12,-44)` | all inside the gate sphere (centre `0,101,-52`, r 34) |
 
@@ -102,7 +102,7 @@ New walls added by start: `fill 26 101 -13 26 106 13 stonebrick 0` + doorway `fi
 9. Door prompt: player within r5 of `(28,101,0)` with `o_prompt=..0` gets `[Open the Arena Door]` + `/function grove/dungeon/door`, `o_prompt 160`.
 10. Activation last (`o_dgact=0`): summons the 3 room packs (9 mobs), tags everything inside the hall `orbis_dg`, tags the packs `orbis_dp1`/`orbis_dp2`/`orbis_dkey`, welcome message, `o_dgact 1`.
 
-**`grove/dungeon/door`** (player-run, 10 lines): copies `o_door` into `o_dgc`; far from the door (`rm=5`) → hint; already open → message; `o_fkey=0` → clear refusal ("The arena door is frozen shut… Frost Key… key room… Yrsa"); `o_fkey=1,o_dgc=0` → `fill 30 101 -1 30 102 1 air` + `fill 30 101 -1 30 102 1 air`? no — `fill 30 101 -1 30 102 1 air`, core `o_door 1`, message, sound. The door stays open until `grove/start`.
+**`grove/dungeon/door`** (player-run, 10 lines): copies `o_door` into `o_dgc`; far from the door (`rm=5`) → hint; already open → message; `o_fkey=0` → clear refusal ("The arena door is frozen shut… Frost Key… key room… Yrsa"); `o_fkey=1,o_dgc=0` → `fill 30 101 -1 30 102 1 air`, core `o_door 1`, message, sound. The door stays open until `grove/start`.
 
 **v1 dungeon compatibility:** the quest-4 trigger at `(25,101,0)` now only prints the dungeon hint and sets `o_quest 5`; Varthen no longer spawns there. Players still on quests 1–4 keep their progress and follow the new 5-room flow. To open the arena a player needs the Frost Key: from the key room (guardians killed while inside) or from Yrsa's chain. The boss reward values (200 coins total, 5 tokens, Warden's Edge, combat 3/cxp 2) are unchanged.
 
@@ -135,3 +135,34 @@ New walls added by start: `fill 26 101 -13 26 106 13 stonebrick 0` + doorway `fi
 | `grove/borea/shop/heartstone` | 2 `o_wh` + 150 coins | Heartstone (`emerald`) |
 | `grove/borea/trade` / `trade/motes` | near Snow Strider / 3 motes | Barter button/menu; −3 motes → +40 coins |
 | `grove/skills/rend` | tag `orbis_skill_rend` | Frost Rend: Instant Damage II in 6 blocks + shatters shield, cd 200 |
+
+## 6. Full command list (69 functions, v1.3)
+
+| Command | Who / cost | What it does |
+| --- | --- | --- |
+| `grove/start` | player | Builds zone 1 + zone 2, gamerules, clears `family=orbis`, summons everything, kit for new players, tp to camp. Keeps progress |
+| `grove/tick` | `tick.json` | Welcome, timers, rescue, slow block (counts, caps, credit, hunt, critter coins), `grove/gates` call, quest 3→5, levels, HUD, prompts, zone tags (85 lines) |
+| `grove/menu` / `guide` / `camp` / `skills` | player | Menu buttons / field guide / tp to camp / skill buttons |
+| `grove/skills/slash` / `slam` / `boon` | tag + `o_on=1` | Skills, cd 140 / 240 / 400 ticks |
+| `grove/mine` | near `(-10,101,9)` | +2 coins, +1 Mining XP, 30-tick cd; hint if far |
+| `grove/npc/elder` / `elder_accept` | player | Elder dialogue; accept quest (`o_quest` 1 → 2, Slash tag) |
+| `grove/npc/shop` | player | Zone-1 shop menu (12 buttons) |
+| `grove/npc/scout` / `scout_accept` / `scout_turnin` | player | Scout dialogue; start hunt (`o_hunt 1`, `o_hk 0`, +3 beasts if `o_wb` ≤ 3); 3 kills → +25 coins, +3 Combat XP |
+| `grove/shop/buy_*` | coins | `buy_blade` 80, `buy_groveblade` 120, `buy_club` 60 (Slam), `buy_charm` 80 (Boon), `buy_apple` 15, `buy_beef` 8, `buy_stew` 20, `buy_swiftroot` 15, `buy_campfire` 25, `buy_guide` free |
+| `grove/shop/temper_blade` / `forge_edge` | 2 / 4 tokens | Tempered Orbis Blade / Warden's Edge |
+| `grove/restock` / `reset` | player | Add 2 Scouts + 1 Brute if under cap / clear your scores + tags |
+| `grove/sands/*` (13 functions) | core (gated) / player, per step | Zone-2 tick (38 lines, only `o_zp=1`), Sun Gate, Nara dialog/chain/rearm, Hakim shop (5 goods), Nomad barter — full table: [docs/HOWLING_SANDS.md](docs/HOWLING_SANDS.md) |
+| `grove/travel/sands` / `travel/camp` | player | tp to `(66,101,0)` with `o_z2 1` (`o_z3 0,o_dg 0`) / tp to `(0,101,7)` with `o_z2 0,o_z3 0,o_dg 0` |
+| `grove/npc/wayfinder` | player | Wayfinder: **[Travel: Howling Sands]**, **[Travel: Borea]**, **[Return to Camp]** |
+
+**v1.3 functions (19):** `grove/gates`, `grove/borea/tick`, `grove/dungeon/tick`, `grove/dungeon/door`, `grove/travel/borea`, `grove/borea/npc/yrsa` (+ `yrsa_accept` / `yrsa_step1` / `yrsa_step2` / `yrsa_leapers`), `grove/borea/npc/skadi`, `grove/borea/shop/blade` / `greaves` / `tonic` / `light` / `heartstone`, `grove/borea/trade` (+ `trade/motes`), `grove/skills/rend` — full table: [docs/FROSTVAULT.md](docs/FROSTVAULT.md).
+
+## 7. Simulation checks (v1.3, from `sim_orbis.py` — 22 worlds, 0 failed checks)
+
+**22 simulated worlds, 0 failed checks** (Python model, not Minecraft). v1.3 adds `sim_frost.py` (6 worlds: gates/sleep, Yrsa chain, Borea mobs/caps, Skadi, dungeon key/refusal/waves/chest, dungeon caps), models non-player `effect`s, `setblock`, `slot.armor.legs` and a `slow()` tick helper; the dungeon segments of the v1.1 and v1.0 scenarios now use the key + waves flow (boss reward values unchanged).
+
+- **Gates:** at camp zero zone ticks run; in Borea only `borea/tick` runs (`o_zp=0,o_dgp=0`); in Howling Sands only `sands/tick` runs; in the hall only `dungeon/tick` runs; `travel/camp` clears `o_z3`/`o_dg`; rescue skips Borea; `/function grove/start` on a v1.2 world keeps every old score and creates the 14 new player scores as 0.
+- **Borea / Yrsa / Skadi:** caps 6/4/4 with counts matching live mobs; Ice Warden shield applied and not refreshed once shattered; step 1 refused at 5 leapers, pays 45 coins + 3 XP at 0; step 2 needs 8 Frost Motes (3/6/9 credited on leaper kills), pays 70 coins + 4 XP + `iron_nugget` + `o_fkey 1`; repeat turn-ins, a second accept and restart + retry pay nothing; Skadi charges 320/180/45/60/150 and applies gear/effects (`netherite_axe` + Frost Rend tag, legs slot, berries + effects, 4 lanterns + 16 torches, `emerald` + 2 hearts), refusals keep gear/coins; barter needs a Snow Strider within 6 blocks, −3 motes → +40 coins; Frost Rend locked without the tag, 12 damage + `orbis_shbroken`, cd 200.
+- **Dungeon:** activation spawns 6 leapers + 3 wardens (`orbis_dg`, packs `dp1`/`dp2`/`dkey`); HUD shows the Frostvault line, never the zone-1 quest line; chests stay locked while a pack lives, pay +25 coins/+1 XP/apple/2 motes once per player; door refuses without the key ("frozen shut… Frost Key… key room") and spawns no waves; key room drops `iron_nugget` + `o_fkey 1` once; with the key the door opens (`o_door 1`, gate fill); waves 1–3 = 3 leapers / 2 leapers + 1 warden / 2 leapers + 2 wardens, `Wave n/3` HUD via `o_dwk`; Varthen wakes at wave 3 clear (`o_aoecd 25→24`, `o_addcd 70→69`), slam deals 6 in 5 blocks then resets to 35, add pairs 2 → 4 (capped); boss kill pays +120 coins/+3 tokens/+3 XP/Warden's Edge/+1 Heart, places the chest, sets `o_dwv 5`; final chest first clear +100 coins/+2 tokens/+2 XP/+1 Heart/apple/2 motes, repeat +35/+1 XP/1 mote, both re-arm in the same tick; leave clears `orbis_dg` mobs and keeps key/chests/door; hard caps cull 10→4 leapers and 8→3 wardens (arena), hall ≤10/≤6.
+- **Regression:** all v1, v1.1 and v1.2 scenarios (main quest, boss, shop, skills, mining, re-arm/reset, camp life, hunt, critters, zone-2 gate/chain/Wyrm/trader/barter) still pass.
+- **How v1.3 fit the budget (123 → 85, every-tick 66 → 51):** moved Varthen adds (4), boss defeat (12), AoE (7), boss request (8), re-arm (1) and `o_cboss` counts (2) out of `grove/tick` into the gated `grove/dungeon/tick`; replaced the 8 zone-2 gate lines with 1 `grove/gates` call; added `o_cdrend` to the timers (+1 every-tick). Caps keep mob counts bounded: Borea 6/4/4, dungeon arena 4/3 and hall 10/6.
