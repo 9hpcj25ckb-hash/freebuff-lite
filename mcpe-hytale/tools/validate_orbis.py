@@ -38,7 +38,8 @@ SEL_RE = re.compile(r"^@([aeprs])(?:\[(.*)\])?$", re.S)
 ALLOWED_SEL_KEYS = {"x", "y", "z", "dx", "dy", "dz", "r", "rm", "c", "type", "type!",
                     "family", "family!", "tag", "tag!", "scores", "name", "l", "lm",
                     "rx", "rxm", "ry", "rym", "sort", "m"}
-ALLOWED_FAMILIES = {"monster", "mob", "player", "npc", "trork", "kweebec", "beast", "guard", "boss"}
+ALLOWED_FAMILIES = {"monster", "mob", "player", "npc", "trork", "kweebec", "beast", "guard", "boss",
+                    "orbis", "critter", "animal"}
 TITLE_TYPES = {"title", "subtitle", "actionbar"}
 ITEM_SLOTS = {"slot.weapon.mainhand"}
 
