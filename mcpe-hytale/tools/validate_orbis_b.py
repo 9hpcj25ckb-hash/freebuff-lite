@@ -7,6 +7,7 @@ build_orbis.py (python3 mcpe-hytale/tools/validate_orbis_b.py).
 from validate_orbis import *  # noqa: F401,F403
 from validate_orbis_c import *  # noqa: F401,F403
 from validate_orbis_c import _ValidatorMix
+import orbis_funcs_deep as FD  # v1.4 Deepworks constants (ore nodes, perks, achievements)
 
 
 class Validator(_ValidatorMix, Validator):  # noqa: F811
@@ -82,7 +83,7 @@ class Validator(_ValidatorMix, Validator):  # noqa: F811
             self.stats["tick_every_tick_lines"] = len(every)
             self.stats["tick_slow_lines"] = len(slow)
             if len(every) > TICK_EVERY_TICK_BUDGET:
-                self.err("grove/tick has %d every-tick lines; budget is %d (v1.1)" % (len(every), TICK_EVERY_TICK_BUDGET))
+                self.err("grove/tick has %d every-tick lines; budget is %d (v1.3 every-tick count)" % (len(every), TICK_EVERY_TICK_BUDGET))
             # ---- v1.3 sleep gates: static checks (zone 2 = o_z2/o_zp, zone 3 = o_z3/o_z3p, dungeon = o_dg/o_dgp) ----
             call = "execute @e[type=orbis:core,scores={o_slow=4}] ~ ~ ~ function grove/gates"
             if tick_lines.count(call) != 1:
@@ -134,6 +135,116 @@ class Validator(_ValidatorMix, Validator):  # noqa: F811
                     self.err("dungeon flag must not depend on a zone flag: %s" % l[:90])
         else:
             self.err("BP/functions/grove/gates.mcfunction missing (zone 2 / zone 3 / dungeon sleep gates)")
+        # ---- v1.4 Deepworks: deep tick (slow-gated ore mining, perk unlocks, achievements, workbench prompt) ----
+        deep_call = "execute @e[type=orbis:core,scores={o_slow=4}] ~ ~ ~ function grove/deep/tick"
+        if os.path.exists(tick_src):
+            if tick_lines.count(deep_call) != 1:
+                self.err("grove/tick must call grove/deep/tick exactly once through the slow-gated core line: %s" % deep_call)
+            for tok in ("detect ", "o_orn", "o_a1", "o_a2", "o_acnt", "o_pk1", "o_dusk", "o_gild", "o_star"):
+                if any(tok in l for l in tick_lines):
+                    self.err("grove/tick must not contain %r: mining, perks and achievements belong to grove/deep/tick" % tok)
+        deep_src = os.path.join(fdir, "grove", "deep", "tick.mcfunction")
+        if os.path.exists(deep_src):
+            with open(deep_src, "r", encoding="utf-8") as f:
+                deep_lines = [l for l in f.read().splitlines() if l.strip() and not l.lstrip().startswith("#")]
+            self.stats["deep_tick_lines"] = len(deep_lines)
+            if not deep_lines:
+                self.err("grove/deep/tick is empty")
+            if any("o_slow" in l or "function grove/gates" in l for l in deep_lines):
+                self.err("grove/deep/tick must not re-check the slow clock or wake the gates (it is only called on slow ticks)")
+            nodes = FD.ORE_NODES
+            if len(nodes) > FD.ORE_MARKER_CAP:
+                self.err("ore nodes %d exceed the marker cap %d" % (len(nodes), FD.ORE_MARKER_CAP))
+            idxs = []
+            for idx, layer, x, y, z in nodes:
+                L = FD.LAYERS[layer]
+                mk = "scoreboard players set @a[scores={o_on=1,o_orncd=..0},x=%d,y=%d,z=%d,r=4] o_orn %d" % (x, y, z, idx)
+                if deep_lines.count(mk) != 1:
+                    self.err("ore node %d (%s at %d %d %d): marker-set line missing or duplicated" % (idx, L["block"], x, y, z))
+                det = "execute @a[scores={o_orn=%d}] ~ ~ ~ detect %d %d %d air 0 " % (idx, x, y, z)
+                pay = [l[len(det):] for l in deep_lines if l.startswith(det)]
+                for need in ("scoreboard players add @s %s 1" % L["obj"],
+                             "give @s %s 1 0" % L["item"],
+                             "setblock %d %d %d %s 0" % (x, y, z, L["block"])):
+                    if pay.count(need) != 1:
+                        self.err("ore node %d: detect command missing or duplicated: %r" % (idx, need))
+                if pay.count("scoreboard players add @s o_mined 1") != 1:
+                    self.err("ore node %d: detect pay does not count o_mined" % idx)
+                idxs.append(idx)
+            if sorted(idxs) != list(range(1, len(nodes) + 1)):
+                self.err("ore marker indexes must be 1..%d, got %s" % (len(nodes), idxs))
+            vals = [FD.LAYERS[k] for k in sorted(FD.LAYERS)]
+            if not all(vals[i]["coins"] < vals[i + 1]["coins"] and vals[i]["mxp"] < vals[i + 1]["mxp"] for i in range(len(vals) - 1)):
+                self.err("depth reward curve must increase coins and Mining XP per deeper layer")
+            for flag, use, at, skill, name, effect in FD.PERKS:
+                if not any(l.endswith("scoreboard players set @s %s 1" % flag) for l in deep_lines):
+                    self.err("perk %s (%s) unlock line missing from grove/deep/tick" % (flag, name))
+                if not any(("%s=0,%s=%d.." % (flag, use, at)) in l for l in deep_lines):
+                    self.err("perk %s (%s) must unlock from %s at %d uses" % (flag, name, use, at))
+            if FD.ACHIEVEMENT_COUNT < 8:
+                self.err("at least 8 achievements are required, found %d" % FD.ACHIEVEMENT_COUNT)
+            for ach in FD.ACHIEVEMENTS:
+                if not any(l.endswith("scoreboard players set @s %s 1" % ach["obj"]) for l in deep_lines):
+                    self.err("achievement %s (%s) flag line missing from grove/deep/tick" % (ach["obj"], ach["name"]))
+                if not any(("%s=0," % ach["obj"]) in l and "give @s gold_ingot 1 0" in l for l in deep_lines):
+                    self.err("achievement %s (%s) one-time reward line missing from grove/deep/tick" % (ach["obj"], ach["name"]))
+            if any("scoreboard players add @s o_acnt 1" in l for l in deep_lines) is False:
+                self.err("achievement total o_acnt line missing from grove/deep/tick")
+            if not any("grove/craft" in l and "o_prompt" in l for l in deep_lines):
+                self.err("workbench prompt line missing from grove/deep/tick")
+        else:
+            self.err("BP/functions/grove/deep/tick.mcfunction missing (Deepworks slow tick)")
+        for need_fn in ("grove/deep/tick", "grove/craft", "grove/achievements",
+                        "grove/craft/tier2", "grove/craft/tier3", "grove/craft/tier4",
+                        "grove/craft/cuirass", "grove/craft/pickaxe", "grove/craft/deepglow"):
+            if need_fn not in self.funcs:
+                self.err("v1.4 function missing: %s" % need_fn)
+        # every workbench recipe checks its materials and coins, refuses with a message when short, and only pays once (o_crf scratch flag)
+        for rec in ("tier2", "tier3", "tier4", "cuirass", "pickaxe", "deepglow"):
+            rsrc = os.path.join(fdir, "grove", "craft", rec + ".mcfunction")
+            if not os.path.exists(rsrc):
+                continue
+            with open(rsrc, "r", encoding="utf-8") as f:
+                rl = [l for l in f.read().splitlines() if l.strip() and not l.lstrip().startswith("#")]
+            if ("scoreboard players set @s o_crf 0" not in rl) or not any(l.endswith("scoreboard players set @s o_crf 1") for l in rl):
+                self.err("grove/craft/%s must use the o_crf scratch flag (one payout per click)" % rec)
+            if not any("o_coins=.." in l and "tellraw" in l for l in rl):
+                self.err("grove/craft/%s must refuse with a message when coins are short" % rec)
+            if not any("scoreboard players remove @s o_coins " in l for l in rl):
+                self.err("grove/craft/%s must deduct coins after success" % rec)
+            ore_deduct = [l for l in rl if any(("scoreboard players remove @s " + o + " ") in l for o in ("o_dusk", "o_gild", "o_star"))]
+            if not ore_deduct:
+                self.err("grove/craft/%s must deduct named ore materials after success" % rec)
+            if not any(("tellraw" in l and ",o_dusk=.." in l) or ("tellraw" in l and ",o_gild=.." in l) or ("tellraw" in l and ",o_star=.." in l) for l in rl):
+                self.err("grove/craft/%s must refuse with a message when a material is short" % rec)
+        amenu = os.path.join(fdir, "grove", "achievements.mcfunction")
+        if os.path.exists(amenu):
+            with open(amenu, "r", encoding="utf-8") as f:
+                atext = f.read()
+            for ach in FD.ACHIEVEMENTS:
+                if ach["name"] not in atext:
+                    self.err("grove/achievements menu missing achievement %r" % ach["name"])
+            if "o_acnt" not in atext:
+                self.err("grove/achievements menu must show the total count (o_acnt)")
+        start_src = os.path.join(fdir, "grove", "start.mcfunction")
+        if os.path.exists(start_src):
+            with open(start_src, "r", encoding="utf-8") as f:
+                start_text = f.read()
+            for obj in FD.NEW_SCORES:
+                if ("scoreboard players add @s %s 0" % obj) not in start_text:
+                    self.err("grove/start must create missing v1.4 score %s with 0 (never reset existing scores)" % obj)
+            for need in ("setblock %d %d %d crafting_table 0" % FD.WORKBENCH, "iron_ore 0", "gold_ore 0", "diamond_ore 0"):
+                if need not in start_text:
+                    self.err("grove/start must build the Deepworks mine/workbench (missing %r)" % need)
+        for rel, toks in (("grove/guide", ("grove/craft", "grove/achievements", "o_acnt")),
+                          ("grove/menu", ("grove/craft", "grove/achievements"))):
+            src = os.path.join(fdir, rel + ".mcfunction")
+            if os.path.exists(src):
+                with open(src, "r", encoding="utf-8") as f:
+                    txt = f.read()
+                for tok in toks:
+                    if tok not in txt:
+                        self.err("%s must mention %r (v1.4 wiring)" % (rel, tok))
         # ---- nested function policy ----
         # ---- nested function policy ----
         # grove/tick -> grove/gates (slow-gated core line) -> grove/sands/tick | grove/borea/tick | grove/dungeon/tick (flag-gated)
@@ -146,10 +257,13 @@ class Validator(_ValidatorMix, Validator):  # noqa: F811
                 self.err("%s: function call to unknown function %r" % (where, target))
                 continue
             if fn == "grove/tick":
-                if target != "grove/gates":
-                    self.err("%s: grove/tick may only call grove/gates (zone ticks hang off grove/gates)" % where)
+                if target not in ("grove/gates", "grove/deep/tick"):
+                    self.err("%s: grove/tick may only call grove/gates and grove/deep/tick (zone ticks hang off grove/gates)" % where)
                 if "o_slow=4" not in line or "execute @e[type=orbis:core" not in line:
-                    self.err("%s: tick->gates call must be slow-gated on the Grove Core (o_slow=4)" % where)
+                    self.err("%s: tick->%s call must be slow-gated on the Grove Core (o_slow=4)" % (where, target))
+            elif fn == "grove/deep/tick":
+                if not target.startswith("grove/deep/"):
+                    self.err("%s: grove/deep/tick may only call grove/deep/* functions" % where)
             elif fn == "grove/gates":
                 gates_map = {"grove/sands/tick": "o_zp=1", "grove/borea/tick": "o_z3p=1", "grove/dungeon/tick": "o_dgp=1"}
                 if target not in gates_map:
@@ -168,7 +282,7 @@ class Validator(_ValidatorMix, Validator):  # noqa: F811
                 if not target.startswith("grove/dungeon/"):
                     self.err("%s: grove/dungeon/tick may only call grove/dungeon/* functions" % where)
             else:
-                self.err("%s: nested /function is only allowed in grove/tick, grove/gates, grove/sands/tick, grove/borea/tick and grove/dungeon/tick" % where)
+                self.err("%s: nested /function is only allowed in grove/tick, grove/gates, grove/deep/tick, grove/sands/tick, grove/borea/tick and grove/dungeon/tick" % where)
         sands_src = os.path.join(fdir, "grove", "sands", "tick.mcfunction")
         if os.path.exists(sands_src):
             with open(sands_src, "r", encoding="utf-8") as f:
