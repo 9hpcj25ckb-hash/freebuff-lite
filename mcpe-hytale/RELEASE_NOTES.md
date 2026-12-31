@@ -1,60 +1,121 @@
-# Orbis Grove v1.3 — "Frostvault" (MCPE 1.18.12)
+# Orbis Grove v1.4 - "Deepworks"
 
-Round 3 of the Orbis Grove addon: **zone 3 "Borea"** and a **5-room rework of the Sunken Hall dungeon**. Pure JSON, `min_engine_version [1,18,0]`, no experiments, no scripts, no custom blocks or items, old `execute` only. Zone 1 and zone 2 progress is kept: same scoreboard names, no resets, `/function grove/start` in an existing world keeps everything.
+**MCPE 1.18.12 addon (pure JSON, min_engine_version 1.18.0, no experiments, no scripts)**
 
-- **Asset:** `OrbisGrove.mcaddon` — **142,950 bytes**, 214 files (`OrbisGrove_BP/` + `OrbisGrove_RP/`), pack version **1.3.0**
-- **SHA-256:** `ec70e3291d2817280387d393c84a784fdec7672be15cca95dc69f57c46e5bccd`
-- **Build:** 69 functions, 89 JSON, 1,462 command lines, 24 entities, 12 loot tables, 29 item textures, 73 lang keys, 85 objectives
+Deepworks is the systems round: a command-built mine with three depth layers under the Grove, a
+workbench that turns ore and coins into gear, two unlockable perks for each of the four skills,
+and ten achievements with one-time rewards. Everything from v1.0 to v1.3 still works, and
+`/function grove/start` in an existing world keeps all your progress (same scoreboards, no resets).
 
-## Zone 3: Borea
+---
 
-- Cold highland north of the Grove, built by `/function grove/start` from vanilla blocks only (snow, `snow_layer`, packed ice, ice, stone, spruce). Own camp: campfire, Yrsa's blue tent, Skadi's awning.
-- **Travel:** Sands Wayfinder at the grove gate now offers **[Travel: Borea]** next to **[Travel: Howling Sands]**; `/function grove/travel/borea` lands at `(0,101,-36)`; `/function grove/travel/camp` returns. Existing wayfinder travel unchanged.
-- **3 new mobs (original code pixel art, capped and culled):**
-  - **Frost Leaper** — fast leaping frost mob, hostile, HP 24, atk 3, speed 0.46, cap 6.
-  - **Ice Warden** — heavy shielded brute, hostile, HP 70, atk 6, knockback resistance 0.9, Resistance III shield refreshed while unbroken; **Frost Rend** (or raw force) shatters it (`orbis_shbroken`). Cap 4.
-  - **Snow Strider** — neutral ice creature, HP 45, atk 4, fights back only. Barter: 3 Frost Motes → 40 coins. Cap 4.
-- **Camp NPCs:**
-  - **Frostsage Yrsa** `(-4,101,-40)` — 3-step chain into the dungeon: slay 5 Frost Leapers (one-time, +45 coins, +3 Combat XP) → collect 8 Frost Motes (one-time, +70 coins, +4 Combat XP) → **Frost Key**. Turn-ins cannot be farmed by restarting or re-accepting.
-  - **Frost Trader Skadi** `(4,101,-40)` — 5 goods, all priced above zone 2: **Rimecleaver** 320 coins (tier-4 blade, `netherite_axe` Unbreaking III + Sharpness III, unlocks Frost Rend), **Frostguard Leggings** 180 (`slot.armor.legs`), **Frostberry Tonic** 45 (Regeneration II + Resistance), **Frostlight Lantern Kit** 60 (4 lanterns + 16 torches), **Heartstone** 2 Warden's Hearts + 150 coins.
-- **Frost Rend** (`/function grove/skills/rend`, cd 200 ticks): Instant Damage II to ice wardens within 6 blocks and shatters their shield.
+## 1. The Deepworks mine
 
-## Sunken Hall: 5-room dungeon rework
+A covered stair at the south-east of the Grove camp `(10,101,10..12)` leads down to three lit
+halls, one per depth layer. Deeper layers pay more:
 
-- **Rooms:** entrance (`x 20..25, z −3..3`) → north and south side rooms (`z −13..−5`, `5..13`), each with a 3-mob pack (2 leapers + 1 warden) and a chest (25 coins, Combat XP, Frost Motes, Golden Apple — once per player, locked while the pack lives) → key room (`x 27..29`) whose 3 guardians drop the **Frost Key** → arena door (`x=30`) → arena (`x 31..47`).
-- **Arena door** (`/function grove/dungeon/door`): refuses with a clear message ("frozen shut… Frost Key… key room… Yrsa") when the player has no key; opens (`fill air`) with the key.
-- **3 waves before the boss:** wave 1 = 3 leapers, wave 2 = 2 leapers + 1 warden, wave 3 = 2 leapers + 2 wardens. A `[Wave n/3]` line is written in the dungeon HUD (actionbar), which never overlaps the zone-1 quest step or the hunt line. Varthen wakes when wave 3 is cleared.
-- **Varthen, Grove Warden:** quake slam every 35 slow ticks (Instant Damage I in 5 blocks, warning first), 2 capped scout adds every 70 slow ticks (max 4). Boss defeat gives the unchanged v1.2 reward (+120 coins, +3 tokens, Warden's Edge, +3 Combat XP) + 1 Warden's Heart and places the final chest.
-- **Final reward chest** `(44,101,0)`: **first clear** (one-time per player) +100 coins, +2 tokens, +2 Combat XP, 1 Warden's Heart, 2 Frost Motes, 1 Golden Apple; **repeat** +35 coins, +1 Combat XP, 1 Frost Mote. Claiming re-arms the arena for another run.
-- **Hard caps:** arena adds 4 leapers + 3 wardens; whole hall 10 leapers + 6 wardens; scout adds 4. Leaving the hall or dying clears every dungeon mob (`orbis_dg`), resets the waves and flags, and keeps key/chest/door progress.
+| Depth layer | Floor y | Ore block | Named material | Coins | Mining XP |
+|---|---|---|---|---|---|
+| 1 - Shallow | 86 | `iron_ore` | Duskiron Ore (`raw_iron`) | +3 | +1 |
+| 2 - Mid | 78 | `gold_ore` | Gildstone Ore (`raw_gold`) | +6 | +2 |
+| 3 - Deep | 70 | `diamond_ore` | Starstone (`diamond`) | +12 | +3 |
 
-## Lag budget and sleep gates
+- 6 two-block veins (2 per layer) = **12 ore nodes**. The ore marker cap is 12.
+- Mining uses only old-style commands: a slow-tick position check drops a scoreboard marker on a
+  nearby player (`o_orn` = node index, capped at 12), then a `detect ... air 0` line pays out,
+  restores the ore block and starts a short ore cooldown (`o_orncd`, 4 slow ticks). No custom blocks.
+- Duskiron / Gildstone / Starstone count as Mining XP (`o_mxp`) and their layer counters (`o_dusk`,
+  `o_gild`, `o_star`) are the workbench currencies: ore goes straight into the existing coin and
+  material flow. Ore nodes live in the mine walls; the hall next to each vein is open so you can
+  stand next to the ore and break it.
 
-| Measure | v1.2 | v1.3 |
-| --- | --- | --- |
-| `grove/tick` lines (budget 124) | 123 | **85** |
-| Every-tick lines (budget 66 = v1.2) | 66 | **51** |
-| Slow-gated lines (`o_slow=4`) | 57 | **34** |
+## 2. Deepworks Workbench
 
-- **Zone 2 gate:** `o_z2` (player) / `o_zp` (core), r38 around `(86,101,0)` — unchanged.
-- **Zone 3 gate:** `o_z3` (player) / `o_z3p` (core), r34 around `(0,101,-52)`.
-- **Dungeon gate:** `o_dg` (player) / `o_dgp` (core), r22 around `(34,101,0)`.
-- One slow-gated line calls `grove/gates` (22 lines). It sets each flag from its own position check and calls `grove/sands/tick` (38 lines), `grove/borea/tick` (20) or `grove/dungeon/tick` (146) only when its own core flag is 1. Zone 2, zone 3 and the dungeon never wake each other; the dungeon tick only runs while a player is inside the hall. `tick.json` lists only `grove/tick`.
+A `crafting_table` station with a post stands in camp at `(12,101,8)`, beside the mine entrance.
+Open it with `/function grove/craft` (or stand near it for a prompt). The six recipes:
 
-## Validation
+| Recipe | Cost | Result |
+|---|---|---|
+| Tier 1 -> 2: Groveborn Blade | 2 Duskiron + 40 coins | `iron_sword`, Unbreaking III, Sharpness I |
+| Tier 2 -> 3: Sandreaver | 2 Duskiron + 2 Gildstone + 120 coins | `diamond_axe`, Unbreaking III, Sharpness II |
+| Tier 3 -> 4: Rimecleaver | 2 Gildstone + 3 Starstone + 180 coins | `netherite_axe`, Unbreaking III, Sharpness III, unlocks Frost Rend |
+| Deepforge Cuirass (new armor) | 4 Duskiron + 2 Gildstone + 100 coins | `diamond_chestplate` in the chest slot |
+| Deepcore Pickaxe (new tool) | 2 Duskiron + 1 Starstone + 80 coins | `diamond_pickaxe`, Unbreaking III, Efficiency III |
+| Deepglow Lantern Kit (lantern upgrade, one-time) | 2 Gildstone + 1 Starstone + 90 coins, needs Skadi's Frostlight Lantern Kit | 8 lanterns + 32 torches + Night Vision 2 min |
 
-- JSON parse + static validator (`build_orbis.py`): **VALIDATION PASSED** — manifests `format_version 2`, `[1,18,0]`, version `[1,3,0]`; no experiments/scripts/hasitem/bossbar/custom blocks or items; old-style `execute` only; 89 JSON, 69 functions, 1,462 command lines, 24 entities BP↔RP, 12 loot tables, 24 entity + 29 item textures, 73 lang keys; tick and gate budgets checked.
-- Headless simulator (`sim_orbis.py`): **SIMULATION PASSED — 22 worlds, 0 failed checks**, including new worlds for the zone-3 chain, the trader, the dungeon key refusal, the 3 waves, the chest, the `o_z3` sleep gate and the caps, plus all v1, v1.1 and v1.2 scenarios.
-- The workflow rebuilds the addon and checks that the downloaded release asset is byte-identical to the local build (142,950 bytes, SHA-256 `ec70e3291d2817280387d393c84a784fdec7672be15cca95dc69f57c46e5bccd`).
-- `orbis-v1`, `orbis-v1.1`, `orbis-v1.2`, `latest`, `native-v3` and the Swift wrapper (`ios.yml`, `OrbisGrove` app sources) are untouched.
+- Every recipe checks each material and the coin cost against your scoreboard and **refuses cleanly
+  with a message that names what is short and how much it costs**.
+- Anti-farm: the recipe runs through a scratch flag (`o_crf`) and pays exactly once per click; the
+  received item goes to a fixed slot (`replaceitem`), so re-clicking cannot stack rewards. Blade
+  tiers only move up (`o_tier` never drops), and the tier-4 blade/dungeon lantern upgrade is a
+  one-time `o_deepglow` flag. Restarting (`/function grove/start`) does not reset any of it.
+- Tier-4 weapons bought from traders (Skadi's Rimecleaver, the dungeon Warden's Edge) also set
+  `o_tier=4`, so either path unlocks the tier-4 achievement.
 
-## Untested in game
+## 3. Skill perks (2 per skill)
 
-Nothing here was run inside Minecraft. Not yet checked on the iPad: importing 1.3.0 over an older world, the Borea terrain fills and the 5-room hall rebuild, the 5 new entity models/AI and 7 new item icons/names, `slot.armor.legs`, Frost Rend on tagged wardens, nested `grove/gates` calls and dungeon leave cleanup on real death/disconnect, the key-room drop and shared key, the arena door fill, wave pacing and `[Wave n/3]` HUD vs quest/hunt lines, Varthen timings, the final chest claim/re-arm, sounds, particles and FPS. Full checklist: README section 12.
+Each skill now has two perks. Perks unlock permanently from a scoreboard counter of successful
+uses: 3 uses for the first perk, 6 for the second. Unlock messages appear in chat, the state is
+listed in `/function grove/skills` and the Field Guide, and the flags (`o_pk1..o_pk8`) survive
+`/function grove/start` and restarts.
 
-## Previous releases (untouched)
+| Skill | Perk 1 (3 uses) | Perk 2 (6 uses) |
+|---|---|---|
+| Orbis Slash (`o_sl`) | Wide Slash: radius 6 -> 8 | Keen Slash: Instant Damage II -> III |
+| Trork Slam (`o_sm`) | Earthshaker: radius 5 -> 7 | Quick Slam: cooldown 12 s -> 8 s |
+| Nature's Boon (`o_bn`) | Deep Boon: regeneration 6 -> 10 s, absorption 12 -> 18 s | Quick Boon: cooldown 20 s -> 14 s |
+| Frost Rend (`o_rd`) | Wide Rend: radius 6 -> 9 | Bitter Rend: damage II -> III, cooldown 10 s -> 7.5 s |
 
-- `orbis-v1.2` "Howling Sands" — 106,230 bytes, sha256 `013da658134a12e41381db765ec9e8410698f4b2485c482c45950b0bbb69741f`
-- `orbis-v1.1` "Camp Life", `orbis-v1` v1.0.0, `native-v3`, `latest`
+All effects are old-style commands (`execute`, `effect`, particles, sounds) only. The perk checks
+run on the slow clock inside `grove/deep/tick`.
 
-Full docs: [README.md](https://github.com/9hpcj25ckb-hash/freebuff-lite/blob/main/mcpe-hytale/README.md) · [docs/FROSTVAULT.md](https://github.com/9hpcj25ckb-hash/freebuff-lite/blob/main/mcpe-hytale/docs/FROSTVAULT.md)
+## 4. Achievements
+
+Ten achievements tracked by one scoreboard objective set (`o_a1..o_a10`, total in `o_acnt`). Open
+`/function grove/achievements` to see every achievement, whether it is claimed, and your total;
+the Field Guide shows the total count line too. Each pays **1 Deepworks Seal** (`gold_ingot`,
+named) once:
+
+| Achievement | Trigger |
+|---|---|
+| First Blood | Slay your first monster (`o_kills`) |
+| Boss Breaker | Defeat Varthen or the Dune Wyrm |
+| Three Zones | Visit Howling Sands and Borea |
+| Hall Cleared | Claim the Sunken Hall first clear |
+| Good Customer | Buy from any trader |
+| Tier-4 Weapon | Forge or buy a tier-4 blade |
+| Deep Delver | Mine Starstone in the deep layer |
+| Pick to Stone | Mine your first ore |
+| Frostsmith | Forge the Frost Key |
+| Deepworks Smith | Craft any workbench recipe |
+
+All achievement checks are slow-gated in `grove/deep/tick` (1 of 4 game ticks), never per tick
+per player.
+
+## 5. Lag budget and gates
+
+- `tick.json`: 124 command lines or fewer - **86 lines** (51 every-tick + 35 slow).
+- Every-tick lines: **51** (same as v1.3, budget 51).
+- All three sleep gates stay exactly as they were: `o_z2`/`o_zp` (sands), `o_z3`/`o_z3p`
+  (borea), `o_dg`/`o_dgp` (dungeon), and the gate line count is unchanged at 22.
+- Every new mining, crafting, perk and achievement check lives in ONE slow-gated call:
+  `execute @e[type=orbis:core,scores={o_slow=4}] ~ ~ ~ function grove/deep/tick`
+  (1 of 4 game ticks, never every tick for everyone).
+
+## 6. Upgrade notes
+
+- Existing worlds: run `/function grove/start`. It keeps every score and tag and adds the new
+  objectives at 0, builds the mine and workbench, and backfills `o_tier` from your progress
+  (quest 6 -> tier 4, otherwise at least tier 1).
+- `/function grove/reset` also clears the new v1.4 objectives.
+
+## 7. Validation
+
+- JSON parse + static validator: 78 functions, 89 JSON files, 2,267 command lines, 123 objectives,
+  35 item textures, 79 lang keys, 24 entities, 12 loot tables, old-style execute only.
+- Simulator: 27 worlds, 0 failed checks (all v1.0-v1.3 scenarios unchanged plus mine/depth ore,
+  every recipe success and refusal, every perk unlock, every achievement trigger and
+  `/function grove/start` survival in an existing world).
+- Release asset `OrbisGrove.mcaddon`: 160,891 bytes, sha256
+  `57a156859a449daf71e36f4dc557a9f87f2b1cc935ad867ef8ac71e48c9c9655`.
+- Not tested in Minecraft Bedrock; see `docs/DEEPWORKS.md` for the full reference.
