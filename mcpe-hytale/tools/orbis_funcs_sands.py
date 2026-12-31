@@ -23,6 +23,8 @@ def travel_sands_fn():
     ok = "@s[scores={o_on=1}]"
     A(ex1(ok, "tp @s 66 101 0 -90 0"))
     A(ex1(ok, "scoreboard players set @s o_z2 1"))
+    A(ex1(ok, "scoreboard players set @s o_z3 0"))
+    A(ex1(ok, "scoreboard players set @s o_dg 0"))
     A(ex1(ok, "title @s title §6Howling Sands"))
     A(ex1(ok, "title @s subtitle §7Zone 2 - Howling Sands camp"))
     A(ex1(ok, "tellraw @s " + rt("§6Welcome to §eHowling Sands§6 (zone 2)! §fSandsage Nara (teal pavilion, left of the campfire) gives the zone-2 quest. Dune Trader Hakim (yellow awning) sells desert gear. The wastes and the Dune Arena lie east. Return with §a/function grove/travel/camp§f.")))
@@ -35,6 +37,8 @@ def travel_camp_fn():
     return [
         ex1("@s[scores={o_on=0}]", "tellraw @s " + rt("§7Start the adventure first: §a/function grove/start")),
         ex1(ok, "scoreboard players set @s o_z2 0"),
+        ex1(ok, "scoreboard players set @s o_z3 0"),
+        ex1(ok, "scoreboard players set @s o_dg 0"),
         ex1(ok, "tp @s 0 101 7 180 0"),
         ex1(ok, "tellraw @s " + rt("§7You return to the Emerald Grove camp.")),
         ex1(ok, "playsound random.orb @s ~ ~ ~ 1 1.2"),
@@ -48,7 +52,10 @@ def wayfinder_fn():
                                                        btn("§a[Begin Adventure]", "/function grove/start"))),
         ex1("@s[scores={o_on=1}]", "tellraw @s " + rt("§6Sands Wayfinder: §fThe desert of §eHowling Sands§f (zone 2) lies east. I keep the waystone at the grove gate - one step and you stand in the Howling Sands camp.\n§7There: §eSandsage Nara§7 (quests), §bDune Trader Hakim§7 (zone-2 gear), Sand Skitters, Dune Brutes, friendly Dune Nomads and the §6Dune Wyrm§7.\n",
                                                        btn("§6[Travel: Howling Sands]", "/function grove/travel/sands"), " ",
-                                                       btn("§b[Howling Sands Guide]", "/function grove/guide"))),
+                                                       btn("§b[Travel: Borea]", "/function grove/travel/borea"), " ",
+                                                       btn("§b[Field Guide]", "/function grove/guide"))),
+        ex1("@s[scores={o_on=1}]", "tellraw @s " + rt("§bSands Wayfinder: §fNorth of the grove lies §bBorea§f (zone 3), a frozen highland of Frost Leapers, shielded Ice Wardens and friendly Snow Striders. §bFrostsage Yrsa§f gives the Frost Key quest and §bFrost Trader Skadi§f sells frost gear; the §bSunken Hall§f awaits beyond.\n",
+                                                       btn("§b[Travel: Borea]", "/function grove/travel/borea"))),
         "tellraw @s " + rt(btn("§d[Field Guide]", "/function grove/guide"), " ",
                            btn("§a[Return to Camp]", "/function grove/travel/camp"), " ",
                            btn("§e[Menu]", "/function grove/menu")),
