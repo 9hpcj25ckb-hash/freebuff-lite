@@ -316,8 +316,10 @@ def main():
             data_files[name] = entry
             c.check(name.startswith(APP_PREFIX), "payload file under the app bundle: " + name)
         elif entry["type"] == "dir":
-            allowed = (APP_PREFIX + "/").startswith(name + "/")
-            c.check(allowed, "payload directory is a parent of the app bundle: " + name)
+            parent_of_app = APP_PREFIX.startswith(name + "/")
+            under_app = name == APP_PREFIX + "_CodeSignature"
+            c.check(parent_of_app or under_app,
+                    "payload directory is a parent of or inside the app bundle: " + name)
         else:
             c.check(False, "unexpected payload entry type: " + name)
     for bad in (".DS_Store", "__MACOSX", ".toolchain", ".ref", "build/"):
