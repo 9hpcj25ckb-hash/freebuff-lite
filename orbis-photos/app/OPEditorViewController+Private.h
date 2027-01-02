@@ -36,6 +36,8 @@ typedef NS_ENUM(NSInteger, OPEditorMode) {
 
 // Chrome.
 @property (nonatomic, strong) UIView *topBar;
+@property (nonatomic, strong) UIView *topBarHairline;
+@property (nonatomic, strong) UIView *panelHairline;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UIButton *cancelButton;
 @property (nonatomic, strong) UIButton *doneButton;

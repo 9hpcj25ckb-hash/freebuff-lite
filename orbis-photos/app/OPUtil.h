@@ -11,6 +11,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 void OPRunOnMain(dispatch_block_t block);
 
+// Subtle iPad pointer hover lift for toolbar buttons and pills.
+void OPAddHoverLift(UIView *view);
+
 // Theme: true black backgrounds with legible text and hairline dividers.
 UIColor *OPHairlineColor(void);
 UIColor *OPMutedTextColor(void);

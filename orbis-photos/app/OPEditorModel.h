@@ -26,8 +26,13 @@ typedef NS_ENUM(NSInteger, OPAdjustment) {
     OPAdjustmentCount
 };
 
-// Shared Metal-backed Core Image context (falls back to the default context).
+// Shared Core Image context. It uses the CPU (software) renderer so previews
+// and saves never touch the Metal driver from a background queue; on iPadOS 17
+// that combination can crash on A10 iPads. Falls back to the default context.
 CIContext *OPEditorSharedContext(void);
+// Serial background queue for all editor Core Image work (previews, filter
+// thumbnails, luminance analysis).
+dispatch_queue_t OPEditorRenderQueue(void);
 
 @interface OPEditModel : NSObject <NSCopying>
 
@@ -82,6 +87,10 @@ CIContext *OPEditorSharedContext(void);
 - (CIImage *)renderedImage:(CIImage *)input;
 // Auto-enhance from an image's brightness statistics. Updates adjustments.
 - (void)autoEnhanceWithImage:(CIImage *)image;
+// Brightness analysis alone (safe on a background queue) and the matching
+// adjustment values applied on the main queue.
+- (CGFloat)averageLuminanceOfImage:(CIImage *)image;
+- (void)applyAutoEnhanceForLuminance:(CGFloat)luminance;
 
 - (NSData *)adjustmentDataRepresentation;
 
