@@ -2,6 +2,7 @@
 // Orbis Photos - shared helpers. See OPUtil.h and NOTICE.
 
 #import "OPUtil.h"
+#import "OPDiag.h"
 #import <PhotosUI/PhotosUI.h>
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -26,9 +27,12 @@ BOOL OPIsAuthorizedStatus(PHAuthorizationStatus status) {
 void OPRequestPhotoAccess(void (^completion)(BOOL allowed, BOOL limited)) {
     if (!completion) return;
     PHAuthorizationStatus status = [PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite];
+    OPDiagLog(@"OPRequestPhotoAccess: status=%ld", (long)status);
     if (status == PHAuthorizationStatusNotDetermined) {
+        OPDiagLog(@"OPRequestPhotoAccess: requesting ReadWrite access");
         [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelReadWrite
                                                    handler:^(PHAuthorizationStatus newStatus) {
+            OPDiagLog(@"OPRequestPhotoAccess: reply status=%ld", (long)newStatus);
             BOOL allowed = OPIsAuthorizedStatus(newStatus);
             BOOL limited = (newStatus == PHAuthorizationStatusLimited);
             OPRunOnMain(^{ completion(allowed, limited); });
