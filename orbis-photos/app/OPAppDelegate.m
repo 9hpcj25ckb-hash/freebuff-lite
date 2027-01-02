@@ -53,6 +53,32 @@
     return YES;
 }
 
+- (BOOL)application:(UIApplication *)app
+            openURL:(NSURL *)url
+            options:(NSDictionary<UIApplicationOpenURLOptionsKey, id> *)options {
+    (void)app;
+    (void)options;
+    if (![url.scheme.lowercaseString isEqualToString:@"orbisphotos"]) return NO;
+    NSString *host = url.host.lowercaseString ?: @"";
+    if ([host isEqualToString:@"lock"] || [host isEqualToString:@"settings"]) {
+        [self op_showInAppSettingsFocusLock:[host isEqualToString:@"lock"]];
+        return YES;
+    }
+    return NO;
+}
+
+- (void)op_showInAppSettingsFocusLock:(BOOL)focusLock {
+    UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;
+    if (![tabs isKindOfClass:[UITabBarController class]]) return;
+    [tabs.viewControllers enumerateObjectsUsingBlock:^(UIViewController *controller, NSUInteger idx, BOOL *stop) {
+        if ([controller isKindOfClass:[OPRootViewController class]]) {
+            tabs.selectedIndex = (NSInteger)idx;
+            [(OPRootViewController *)controller op_openSettingsFocusLock:focusLock];
+            *stop = YES;
+        }
+    }];
+}
+
 - (void)op_configureAppearance {
     UIColor *black = [UIColor blackColor];
     UIColor *muted = OPMutedTextColor();
