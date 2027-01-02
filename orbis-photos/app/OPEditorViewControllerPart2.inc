@@ -25,22 +25,29 @@
         OPRunOnMain(^{
             OPEditorViewController *strongSelf = weakSelf;
             if (!strongSelf) return;
+            OPDiagLog(@"editor op_loadPreview: photo arrived");
             [strongSelf.spinner stopAnimating];
             if (!result || !result.CGImage) {
                 strongSelf.loadingLabel.text = @"Couldn't load this photo right now.";
                 strongSelf.loadingLabel.hidden = NO;
+                OPDiagLog(@"editor op_loadPreview: no image");
                 return;
             }
             strongSelf.loadingLabel.hidden = YES;
+            // Show the plain photo at once. No Core Image context or render is
+            // needed for the untouched photo, so opening Edit cannot fail here.
+            strongSelf.sourceUIImage = result;
+            strongSelf.imageView.image = result;
+            [strongSelf op_updateCropOverlayFrame];
             strongSelf.doneButton.enabled = YES;
             strongSelf.doneButton.alpha = 1.0;
+            OPDiagLog(@"editor op_loadPreview: plain photo shown");
             @try {
                 strongSelf.sourcePreviewImage = [CIImage imageWithCGImage:result.CGImage];
             } @catch (NSException *exception) {
                 OPDiagLog(@"editor op_loadPreview exception: %@", exception.reason ?: @"unknown");
                 strongSelf.sourcePreviewImage = nil;
             }
-            [strongSelf op_requestRender];
             OPDiagLog(@"editor op_loadPreview: ready");
         });
     }];
@@ -60,29 +67,19 @@
     OPEditModel *model = [self.model copy];
     OPEditorMode mode = self.mode;
     CIImage *source = self.sourcePreviewImage;
+    UIImage *plain = self.sourceUIImage;
     __weak typeof(self) weakSelf = self;
     dispatch_async(OPEditorRenderQueue(), ^{
         @autoreleasepool {
             UIImage *image = nil;
             @try {
-                CIContext *context = OPEditorSharedContext();
-                if (context) {
+                if ([model isDefault]) {
+                    // Back to the untouched photo: show the plain image, no render.
+                    image = plain;
+                } else {
                     CIImage *color = [model colorAdjustedImage:source];
                     CIImage *output = [model geometryAdjustedImage:color applyCrop:(mode != OPEditorModeCrop)];
-                    CGRect extent = output.extent;
-                    CGFloat side = MAX(extent.size.width, extent.size.height);
-                    if (side > 1.0 && !CGRectIsInfinite(extent) && !CGRectIsEmpty(extent)) {
-                        CGFloat scale = side > 1024.0 ? (1024.0 / side) : 1.0;
-                        CIImage *scaled = scale < 1.0
-                            ? [output imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)]
-                            : output;
-                        CGRect scaledExtent = scaled.extent;
-                        CGImageRef cg = [context createCGImage:scaled fromRect:scaledExtent];
-                        if (cg) {
-                            image = [UIImage imageWithCGImage:cg];
-                            CGImageRelease(cg);
-                        }
-                    }
+                    image = OPEditorRenderImage(output, 1024.0);
                 }
             } @catch (NSException *exception) {
                 OPDiagLog(@"editor preview render exception: %@", exception.reason ?: @"unknown");

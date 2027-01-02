@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Orbis Photos - full photo editor core: layout, preview pipeline and saving.
 //
-// Preview: the photo is loaded once at max 1600 px; every change renders on a
-// dedicated serial background queue through the shared CPU CIContext at up to
-// 1024 px. Requests coalesce (one render in flight, latest parameters win), so
-// dragging a slider never blocks the main thread. The context is created once
-// on the main thread when the editor opens, before any background render.
+// Preview: the editor opens without touching Core Image. The photo is loaded
+// once at max 1600 px from PhotoKit and shown as a plain UIImage. The CPU Core
+// Image surface (a Quartz bitmap plus its CIContext) is created lazily on a
+// dedicated serial render queue only when a slider, filter, crop, Auto or Save
+// needs it. Requests coalesce (one render in flight, latest parameters win), so
+// dragging a slider never blocks the main thread. A default model shows the
+// plain photo again without any render.
 // Save: the full-size image is loaded only when the user taps Done, rendered
 // with the same model, then written back through PHContentEditingOutput (the
 // original stays in PhotoKit's version history) or created as a new asset with
@@ -35,11 +37,27 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     OPDiagLog(@"editor viewDidLoad: start");
-    self.view.backgroundColor = [UIColor blackColor];
-    // Build the shared Core Image context here, on the main thread, before the
-    // first background preview render can ask for it.
-    OPEditorSharedContext();
+    // Every step is logged, and an unexpected exception is caught so the
+    // editor still appears. Core Image is NOT touched here: the editor opens
+    // with the plain photo and the render surface is made later, off main.
+    @try {
+        [self op_buildEditorChrome];
+    } @catch (NSException *exception) {
+        OPDiagLog(@"editor viewDidLoad exception: %@ (%@)", exception.name ?: @"?", exception.reason ?: @"?");
+    }
+    OPDiagLog(@"editor viewDidLoad: end");
+    @try {
+        [self op_loadPreview];
+    } @catch (NSException *exception) {
+        OPDiagLog(@"editor op_loadPreview exception: %@ (%@)", exception.name ?: @"?", exception.reason ?: @"?");
+    }
+}
 
+- (void)op_buildEditorChrome {
+    OPDiagLog(@"editor vdl 1: background");
+    self.view.backgroundColor = [UIColor blackColor];
+
+    OPDiagLog(@"editor vdl 2: top bar");
     self.topBar = [UIView new];
     self.topBar.backgroundColor = [UIColor blackColor];
     [self.view addSubview:self.topBar];
@@ -74,6 +92,7 @@
     self.topBarHairline.userInteractionEnabled = NO;
     [self.topBar addSubview:self.topBarHairline];
 
+    OPDiagLog(@"editor vdl 3: preview container");
     self.previewContainer = [UIView new];
     self.previewContainer.backgroundColor = [UIColor blackColor];
     self.previewContainer.clipsToBounds = YES;
@@ -85,6 +104,7 @@
     self.imageView.accessibilityIgnoresInvertColors = YES;
     [self.previewContainer addSubview:self.imageView];
 
+    OPDiagLog(@"editor vdl 4: crop overlay");
     self.cropOverlay = [[OPEditorCropView alloc] initWithFrame:CGRectZero];
     self.cropOverlay.hidden = YES;
     self.cropOverlay.userInteractionEnabled = NO;
@@ -95,6 +115,7 @@
     };
     [self.previewContainer addSubview:self.cropOverlay];
 
+    OPDiagLog(@"editor vdl 5: spinner and label");
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
     self.spinner.color = [UIColor whiteColor];
     self.spinner.hidesWhenStopped = YES;
@@ -106,6 +127,7 @@
     self.loadingLabel.textAlignment = NSTextAlignmentCenter;
     [self.previewContainer addSubview:self.loadingLabel];
 
+    OPDiagLog(@"editor vdl 6: mode control");
     self.modeControl = [[UISegmentedControl alloc] initWithItems:@[@"Adjust", @"Filters", @"Crop"]];
     self.modeControl.selectedSegmentIndex = 0;
     self.modeControl.backgroundColor = [UIColor colorWithWhite:0.07 alpha:1.0];
@@ -122,6 +144,7 @@
     [self.modeControl addTarget:self action:@selector(op_modeChanged) forControlEvents:UIControlEventValueChanged];
     [self.view addSubview:self.modeControl];
 
+    OPDiagLog(@"editor vdl 7: panel");
     self.panel = [UIView new];
     self.panel.backgroundColor = [UIColor blackColor];
     self.panel.clipsToBounds = YES;
@@ -130,11 +153,11 @@
     self.panelHairline.backgroundColor = OPHairlineColor();
     self.panelHairline.userInteractionEnabled = NO;
     [self.view addSubview:self.panelHairline];
+    OPDiagLog(@"editor vdl 8: build panels");
     [self op_buildPanels];
+    OPDiagLog(@"editor vdl 9: panels visibility");
     [self op_updatePanelsVisibility];
-
-    [self op_loadPreview];
-    OPDiagLog(@"editor viewDidLoad: end");
+    OPDiagLog(@"editor vdl 10: chrome ready");
 }
 
 - (void)viewDidLayoutSubviews {
