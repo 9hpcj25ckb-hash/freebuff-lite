@@ -1,8 +1,8 @@
-# Orbis Photos v1.2.0
+# Orbis Photos v1.2.1
 
-The big feature release for Nirab's iPad (iPad 6th gen, iPadOS 17.7.10, rootless Dopamine, `/var/jb`). It keeps the v1.1 pitch-black Photos-style layout and adds a Settings app page, an optional Photos override, a Hidden album lock, a Core Image photo editor, drag and drop, instant sharing and speed work.
+Fix release for Nirab's iPad (iPad 6th gen, iPadOS 17.7.10, rootless Dopamine, `/var/jb`). It fixes the six problems found in v1.2.0 on the device and keeps every v1.2.0 feature. Pitch black, light on RAM, same bundle `com.nirab.orbisphotos`.
 
-- **Asset:** `com.nirab.orbisphotos_1.2.0_iphoneos-arm64.deb` (`Architecture: iphoneos-arm64`)
+- **Asset:** `com.nirab.orbisphotos_1.2.1_iphoneos-arm64.deb` (`Architecture: iphoneos-arm64`)
 - **App:** `com.nirab.orbisphotos` in `/var/jb/Applications/OrbisPhotos.app`
 - **Settings page:** `/var/jb/Library/PreferenceBundles/OrbisPhotosPrefs.bundle` + `/var/jb/Library/PreferenceLoader/Preferences/OrbisPhotos.plist` (Settings → **Orbis Photos**)
 - **Photos override:** `/var/jb/Library/MobileSubstrate/DynamicLibraries/OrbisPhotos.dylib` + `OrbisPhotos.plist` (SpringBoard only)
@@ -10,72 +10,68 @@ The big feature release for Nirab's iPad (iPad 6th gen, iPadOS 17.7.10, rootless
 - **License:** GPL-3.0-or-later. Credit: MacStatusBar&Dock (BesiktasliSeba, GPL-3.0). See `orbis-photos/NOTICE`.
 - **Docs:** [orbis-photos/README.md](https://github.com/9hpcj25ckb-hash/freebuff-lite/blob/main/orbis-photos/README.md)
 
-## Changes in 1.2.0
+## Changes in 1.2.1
 
-### 1. Hide / show the sidebar
-- New sidebar toggle button in the top bar of the Photo grids (top-left), edge-swipe from the left edge to show the sidebar, swipe left on the sidebar to hide it.
-- State is saved in the shared preferences and restored at launch and when changed from Settings. The hidden sidebar gives the full width to the grid; 4 columns portrait / 6 landscape (and the custom column setting) are kept.
+### 1. Crash on Edit (viewer → editor)
+- Core Image work no longer uses a Metal `CIContext` on a background queue. That path is known to crash on iPadOS 17 with A10/A12/A13 iPads. The editor now uses a CPU (software) `CIContext` with an RGBA8 working format, which also keeps intermediate memory low on the 2 GB iPad.
+- The context is created once on the main thread in the editor's `viewDidLoad`, before any background render can ask for it.
+- All preview renders, filter thumbnails and Auto-enhance analysis run in order on one dedicated serial queue (no overlapping Core Image jobs, no shared global queue).
+- Renders wrap Core Image in `@try/@catch` and check for a nil context; the crop rect is checked for empty/infinite extents before `createCGImage`.
+- Preview renders are capped at 1024 px and Auto-enhance analysis now runs off the main thread.
+- The Edit button presents on the next main-queue turn, refuses a second presentation, and logs `viewer op_editCurrent`, `editor viewDidLoad`, `op_loadPreview` and `editor save` milestones to `orbis-crash.log` (so a remaining problem is easy to locate).
+- The duplicate class extension in the editor controller was removed.
 
-### 2. Settings app page (BuffyAsk-style) + in-app Settings
-- **Settings → Orbis Photos** preference bundle: true black page with its own scroll stack, BuffyAsk-style layout, search field ("Search settings"), Photos app row (name, icon, bundle id read from `LSApplicationWorkspace`), and a note that values save at once with no respring (a respring is needed once after install for the SpringBoard tweak).
-- Also a gear button in the app sidebar opens the same settings sheet in-app. Lock setup, change and removal live in the app because the lock secret is in the app's Keychain.
-- Every option: hide sidebar, "Open Orbis Photos instead of Photos" (override), Hidden album lock type (Off / 4 or 6 digit passcode / passcode + letters / 3×3 or 4×4 pattern), auto-lock grace period, thumbnail quality, share photo size, memory cache limit, lock/recovery actions.
+### 2. Drag and drop did not start
+- Root cause: the grid added its own `UITapGestureRecognizer` with `cancelsTouchesInView = YES` and turned off native selection. That recognizer swallowed the long press before UIKit's drag interaction could start.
+- The custom tap recognizer is removed. The grid uses native selection (`allowsSelection = YES` + `collectionView:didSelectItemAtIndexPath:`), deselects at once, and `OPAssetCell` ignores UIKit's selected/highlighted visual states so only Select mode draws a checkmark.
+- Long press now lifts a photo and starts a drag to other apps; Select mode drags the whole selection, and dragging an extra selected photo adds the rest; the drag is a copy (originals stay in the library).
+- Orbis drop targets stay the same: Favorites sidebar row, Favorites grid, and user album rows/grids.
 
-### 3. SpringBoard tweak: Photos opens Orbis Photos
-- Runtime hook (no Theos) in SpringBoard for the same launch paths BuffyAsk uses (`SBUIController`, `SBApplication`, `SBMainWorkspace`), with a refusal block result so the Photos request is cancelled, then Orbis Photos is opened.
-- Toggle in Settings. If BuffyAsk's own Photos hijack is on (`com.nirab.buffyasktweak` → `hijackEnabled` / `hijackedBundleIDs`), Orbis does not redirect, so BuffyAsk stays in charge. SpringBoard, Settings and Orbis itself are never redirected. All hooks use `@try/@catch` and fall back to the original implementation; a 0.75 s cooldown avoids loops.
+### 3. Smaller pattern grid and passcode UI
+- Pattern pad is compact and centered: max 320 pt for 3×3 and 288 pt for 4×4 (was edge to edge), with smaller dots, thinner rings and lines, and a smaller shake.
+- Numeric passcode keypad is compact and centered: 70×52 pt keys (was 78×58), smaller gaps, 14 pt dots, smaller digits. Alphanumeric field and submit button are also narrower and shorter.
+- Same 3×3 / 4×4 layouts and all lock features are kept.
 
-### 4. Hidden album lock
-- Lock the Hidden sidebar row with a passcode (4–6 digits), alphanumeric passcode, or 3×3 / 4×4 pattern (iOS-style pattern view with shake on error).
-- Secret is stored as a salted SHA-256 hash in the Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`), never in plain text. Wrong attempts add a delay (5 tries → 1 min, 7 → 5 min, 9+ → 15 min, capped), with a countdown; constant-time compare.
-- One-time recovery code shown when the lock is set (hash stored in Keychain). Forgotten flow accepts the recovery code, clears the lock, and explains how to reset. Change lock (verify current first) and Remove Lock (verify current) in Settings.
-- Grace period after leaving the app (default 30 s), can require the lock every time. Lock screen is true black.
+### 4. Hidden lock: no more timed re-lock only
+- The timed grace-period re-lock is removed (from the lock manager and from both Settings pages). Hidden stays unlocked until Orbis Photos closes, unless you lock it again.
+- After you unlock Hidden, leave it, and come back in the same app session, Orbis asks once: **Lock Again Now** (default, bold) or **Keep Unlocked This Session**.
+  - Lock Again Now: Hidden is locked again at once, the lock screen opens, and the question comes back on a later return in the same session.
+  - Keep Unlocked This Session: remembered for the rest of the app session; leaving and returning to Hidden does not ask again.
+- A new app session always asks for the passcode or pattern.
+- Passcode, pattern, recovery code, wrong-attempt delays, change and remove lock are unchanged. The "Hidden Lock Behavior" section in Settings explains the rule.
 
-### 5. Instant share sheet
-- `UIActivityItemProvider` subclass: the share sheet opens at once with the selected photos/videos; each item is prepared lazily off the main thread when the chosen activity asks for it (`-item`).
-- Images: downsized to the chosen "Share Photo Size" (default 2048 px, Original option) with PhotoKit target sizing; PNG for screenshots, JPEG otherwise. Videos: `PHAssetResourceManager` streamed to disk in chunks. Temp share folders are cleaned at launch and after use.
-- Simplification: `UIActivityItemProvider` has no public progress callback in the iOS 16.5 SDK, so there is no progress bar inside the sheet.
+### 5. Speed
+- Preferences are cached per process (`OPPrefs` reuses one `NSUserDefaults` instance and reloads on app foreground / when Settings opens) instead of creating a defaults object and synchronizing on every thumbnail request.
+- Grid thumbnail and viewer image options are built once and reused.
+- Grid reloads no longer force a synchronous `layoutIfNeeded`; prefetch starts on the next runloop turn. The grid lays out once instead of blocking the main thread on large libraries.
+- Grid scrolling uses fast deceleration and `delaysContentTouches = NO`; cell layer shadows were removed (fewer off-screen passes while scrolling).
+- Opening the sidebar no longer forces a pre-layout pass, so it slides in with the grid; grid width changes skip the synchronous layout pass.
+- Launch runs the share temp cleanup off the main thread.
+- Auto-enhance analysis and filter thumbnails run on the editor's serial background queue.
 
-### 6. Photo editor (Core Image)
-- Edit button in the viewer. Three Photos-style tabs: **Adjust**, **Filters**, **Crop**.
-- **Adjust:** 15 sliders — Exposure, Brilliance, Highlights, Shadows, Contrast, Brightness, Black Point, Saturation, Vibrance, Warmth, Tint, Sharpness, Definition, Vignette, Noise Reduction — plus Auto enhance (analyzes the image with `CIAreaAverage`).
-- **Filters:** original + Photo Effect presets (Mono, Tonal, Noir, Fade, Chrome, Process, Transfer, Instant, Dramatic, Silvertone, Vivid, Vivid Warm, Vivid Cool, Dramatic Warm, Dramatic Cool, Mono Dramatic) with thumbnails.
-- **Crop:** crop handles, straighten slider (±45°), rotate 90°, flip horizontal, horizontal/vertical perspective sliders, reset.
-- Previews render off the main thread on a shared Metal-backed `CIContext`; only the latest request renders.
-- **Save Changes** writes a non-destructive edit back to the photo (`PHContentEditingInput`/`PHContentEditingOutput` + `PHAdjustmentData`, original kept as a new version). **Save as Copy** creates a new photo (`creationRequestForAssetFromImageAtFileURL:`) and leaves the original untouched.
-- Approximations: Brilliance and Definition use Core Image composites; positive Highlights is clamped/blended (no negative-highlight local tone map); Noise Reduction is a light `CINoiseReduction`.
+### 6. Subtle macOS feel (pitch black, RAM-light)
+- Typography: SF hierarchy with semibold titles (17 pt navigation, 26 pt grid date title, 22 pt sidebar title, 12.5–13 pt segmented controls, smaller semibold sidebar headers).
+- Sidebar: macOS source-list selection (quiet translucent pill, accent-colored icons, white semibold text), faint hover pill under the pointer, hairline dividers.
+- Viewer: subtle dark blur behind the top and bottom bars (two small `UIVisualEffectView`s), crisp hairline separators, pointer hover lift on toolbar buttons.
+- Editor: hairline top bar and panel dividers, thinner segmented control, quiet translucent chips/pills and Auto button instead of the chunky blue fills, hover lift on buttons and chips.
+- Grid header segmented control restyled to a quieter macOS-like control; native toolbar icons, menus, context menus, form sheets and corner radii are kept consistent (8–12 pt).
+- iPad pointer hover lift (`UIHoverGestureRecognizer`) on sidebar rows, viewer buttons, editor buttons/chips, grid/settings controls where it helps; touch press states come from the native button configuration.
+- No gradients, no new backgrounds: every surface stays true `#000000`.
 
-### 7. Drag and drop
-- Long-press a photo in the grid to drag it; in Select mode the whole selection drags together (`itemsForBeginningSession` + `itemsForAddingToSession`).
-- Drag items use lazy `NSItemProvider` file representations (JPEG/PNG/MOV via `OPAssetExporter`), so items can drop into other apps (Files, Photos, Messages, etc.).
-- Drops inside Orbis: Favorites (sidebar row and album row), Favorites grid, and user album rows/grids (adds with `PHAssetCollectionChangeRequest`). Drop highlights and a "drop to add" indicator.
-- Simplification: internal drops go to Favorites and your own albums only; smart albums and views without a mutable PhotoKit collection are not drop targets.
+### Kept from v1.2.0 / v1.1
+- Settings app page and in-app Settings; Photos override tweak (BuffyAsk-aware); Hidden lock (Keychain salted SHA-256, recovery code, delays); Core Image editor with Adjust / Filters / Crop, Save Changes and Save as Copy; drag and drop; lazy share sheet with size option; sidebar toggle and gestures; pitch-black `#000000` UI; rootless `iphoneos-arm64` payload; `ldid` signing with no `_CodeSignature`; `OPDiag.*` → `orbis-crash.log`; GPL-3.0-or-later.
 
-### 8. Speed work
-- Thumbnail prefetching around the visible range (`prefetchAssets`), bounded concurrency (4), cancelled when the scroll position changes or a reload starts.
-- Configurable thumbnail quality (Fast / Balanced / Sharp) and in-memory cache limit (24 / 48 / 96 MB from Settings, applied live to the `NSCache`).
-- Preference changes are picked up live via `NSUserDefaultsDidChangeNotification` (no respring).
-- Share sheet presented before any export work; full-size decode/export never runs on the main thread; editor preview rendering and saving run on background queues.
+## What to check first on the iPad (v1.2.1)
 
-### Kept from v1.1 / v1.0.1
-- Pitch-black `#000000` UI everywhere, no system grey background colors; Finder-style sidebar; big date headers; Years / Months / Days / All Photos; 2 pt dense grid (4/6 columns); viewer zoom, favorite, delete, info, video; Select mode; search; sort; limited-access banner; rootless `iphoneos-arm64` payload; `ldid` signing with no `_CodeSignature`; `OPDiag.*` → `orbis-crash.log`.
+1. **Edit:** open a photo in the viewer → tap **Edit**. The editor should open every time. Try a slider, Auto, Filters (thumbnails appear), Crop, then Done → Save Changes or Save as Copy. If anything still fails, check `orbis-crash.log` for the `viewer op_editCurrent` / `editor ...` lines.
+2. **Drag and drop:** long-press a photo in the grid; it should lift and drag. Drop it into another app (Split View), onto the **Favorites** sidebar row, and onto a user album (Albums tab or album grid). In Select mode select several photos, long-press one and drag the group.
+3. **Lock UI:** set a pattern or passcode lock and open Hidden. The 3×3 / 4×4 pad and the keypad should be much smaller and centered.
+4. **Lock behavior:** unlock Hidden, go to Library, then return to Hidden in the same session. The alert should ask **Lock Again Now** / **Keep Unlocked This Session**. Test both choices. Close the app fully (or respring) and open Hidden: it must ask again. Confirm the recovery code still works.
+5. **Speed:** open the app, scroll a large library, toggle the sidebar, open the viewer, and open Share with many photos selected. Check that nothing blocks the UI.
+6. **Look:** check the viewer bars' translucency, hairlines, sidebar selection/hover (with a trackpad or mouse if possible), editor chips and header control. Pitch black should stay everywhere.
+7. **Settings:** open Settings → Orbis Photos and the in-app gear sheet. "Unlock Timing" is gone; "Hidden Lock Behavior" explains the new rule. Version shows 1.2.1.
 
-## BuffyAsk compatibility (assumptions)
-- BuffyAsk prefs are read from suite `com.nirab.buffyasktweak`: `hijackEnabled` (BOOL) and `hijackedBundleIDs` (NSArray of bundle ids, confirmed in the BuffyAsk source in this repo). The tweak also tolerates an `NSSet`, a single `NSString` or an `NSDictionary`.
-- If BuffyAsk is not installed, the keys are absent and Orbis behaves as if BuffyAsk is not hijacking Photos.
-- If BuffyAsk hijacks Photos, Orbis does not redirect and does not interfere with BuffyAsk's own hooks. The tweak loads only into `com.apple.springboard`.
-
-## What to check first on the iPad
-
-1. **Install** the `.deb` in Filza (or `dpkg -i`). Respring once (or reboot userspace) so PreferenceLoader and the SpringBoard tweak load. Open **Settings → Orbis Photos**: black page, Photos app row, search field, toggles; change a setting and reopen the app; it should apply without a respring.
-2. **Sidebar:** tap the new top-left toggle button; edge-swipe from the left edge to show; swipe left on the sidebar to hide; rotate and relaunch to check that the state and 4/6 columns are kept. Tap the gear button to open in-app Settings.
-3. **Photos override:** turn ON "Open Orbis Photos instead of Photos", then open the Photos app icon. Orbis Photos should open instead. Turn it OFF and verify Photos opens normally. With BuffyAsk installed and its Photos hijack ON, Orbis must stay out of the way. Also check Settings and Orbis itself still open normally.
-4. **Hidden lock:** in Settings (in-app or deep link), choose a lock type, set a passcode/pattern, save the recovery code shown once. Open **Hidden** in Orbis: the lock appears. Try wrong entries (shake, delay countdown), then the correct one. Background the app past the grace period and return: it should ask again. Test Forgot → recovery code, Change lock (verifies current), Remove lock (verifies current).
-5. **Share speed:** in the grid select 30+ photos → Share. The share sheet should appear at once; pick Save to Files or AirDrop and wait for items to be written. Try the different "Share Photo Size" values in Settings.
-6. **Editor:** open a photo → Edit. Try the 15 sliders, Auto, Filters (thumbnails), Crop (drag handles, straighten, rotate, flip, perspective). Save Changes (reopen the photo and check the edit persists; original version kept) and Save as Copy (new photo appears; original unchanged).
-7. **Drag and drop:** long-press a photo and drag it (a) to another app in Split View / Slide Over, (b) onto the Favorites sidebar row, (c) onto a user album row. In Select mode drag several photos together. Check drop highlights.
-8. **Scrolling:** scroll a large library fast; thumbnails should fill in without blocking; change Thumbnail Quality and Cache Limit in Settings and scroll again.
-9. If anything crashes, send `orbis-crash.log`:
+Crash log:
 
 ```sh
 find /var/mobile/Containers/Data/Application -name orbis-crash.log 2>/dev/null
@@ -85,16 +81,17 @@ ls -l /tmp/orbis-crash.log 2>/dev/null
 
 ## Untested on device
 
-v1.2.0 compiles, is statically validated (606 checks, plus 64 shared-core unit checks) and is packaged, but it has **not been run on an iPad**. Everything above — the Settings bundle, SpringBoard hook, Keychain lock, lock UI, share sheet timing, editor rendering/saving, drag and drop, prefetch smoothness and all performance claims — still needs a real test on the device. No 30+ photo timing or 60 fps measurement was possible here.
+v1.2.1 compiles, passes the shared-core tests and is statically validated, but it has **not been run on an iPad**. The Edit crash fix in particular is based on static analysis and a known iPadOS 17 Core Image/Metal issue on A10 iPads; only Nirab's test can confirm the editor now opens. Drag and drop, the new lock behavior, the compact lock UI, the speed changes and the visual changes also need a real test on the device. No timing or frame-rate measurement was possible here.
 
 ## Known simplifications
 
-- `UIActivityItemProvider` offers no progress API in the iOS 16.5 SDK; no in-sheet progress bar.
-- Editor: Brilliance/Definition are Core Image approximations; positive Highlights is clamped rather than a full local tone map; Noise Reduction is a light filter.
-- Internal drop targets are Favorites and user albums only.
-- Recently Deleted stays a message screen (v1.1) and is not lock-gated; only the Hidden view is locked.
+- Editor: Brilliance/Definition are Core Image approximations; positive Highlights is clamped rather than a full local tone map; Noise Reduction is a light filter. The preview renders on the CPU renderer (stable, lower memory, a little slower per slider move than Metal on a fast device).
+- Internal drop targets are Favorites and user albums only; smart albums and views without a mutable PhotoKit collection are not drop targets.
+- "Session" means one app process lifetime: the choice lasts until Orbis Photos is closed or terminated. Backgrounding the app does not lock Hidden.
+- Recently Deleted stays a message screen and is not lock-gated; only the Hidden view is locked.
 - Lock secret setup/change/remove is done in the app; the Settings app page deep-links to the lock section via `orbisphotos://lock`.
 - The prefs bundle reads `lockEnabled` as a proxy for "lock secret set" because the Keychain is only reachable from the app.
+- `UIActivityItemProvider` offers no progress API in the iOS 16.5 SDK; no in-sheet progress bar.
 - Local Linux/Zig builds patch the prefs bundle Mach-O file type to `MH_BUNDLE`; the release build uses xcrun clang with a real `-bundle` link, so the release binary differs from a local build.
 
-Previous releases (`orbis-photos-v1.1.0`, `orbis-photos-v1.0.1`, `orbis-photos-v1.0`, `orbis-v1.4` and earlier) and the iOS wrapper workflow are untouched.
+Previous releases (`orbis-photos-v1.2.0`, `orbis-photos-v1.1.0`, `orbis-photos-v1.0.1`, `orbis-photos-v1.0`, `orbis-v1.4` and earlier) and the iOS wrapper workflow are untouched.
