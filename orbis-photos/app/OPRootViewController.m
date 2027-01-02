@@ -65,10 +65,6 @@
                                                  name:OPPreferencesDidChangeNotification
                                                object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(op_appWillResignActive:)
-                                                 name:UIApplicationWillResignActiveNotification
-                                               object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(op_appDidBecomeActive:)
                                                  name:UIApplicationDidBecomeActiveNotification
                                                object:nil];
@@ -143,12 +139,67 @@
         if (item.tag == OPSidebarTagSearch) [self op_focusSearch];
         return;
     }
-    if (item.tag == OPSidebarTagHidden && [[OPLockManager shared] requiresUnlock]) {
-        [self op_requestHiddenUnlockWithFallbackToLibrary:NO];
-        return;
+    if (item.tag == OPSidebarTagHidden) {
+        OPLockManager *lock = [OPLockManager shared];
+        if ([lock requiresUnlock]) {
+            [self op_requestHiddenUnlockWithFallbackToLibrary:NO];
+            return;
+        }
+        // Same app session, unlocked earlier, left Hidden and came back:
+        // ask once whether to lock again now or stay unlocked until the app closes.
+        if ([lock isLockActive] && self.hiddenUnlockedThisSession &&
+            self.hiddenLeftSinceUnlock && !self.hiddenRelockPromptAnswered) {
+            [self op_askHiddenRelockForItem:item];
+            return;
+        }
+    } else if (self.selectedTag == OPSidebarTagHidden && self.hiddenUnlockedThisSession) {
+        // Leaving Hidden marks the return trip for the same-session question.
+        self.hiddenLeftSinceUnlock = YES;
     }
     [self op_showItem:item];
     [self.sidebar selectTag:item.tag];
+}
+
+- (void)op_askHiddenRelockForItem:(OPSidebarItem *)item {
+    if (self.presentedViewController) return;
+    // Keep the sidebar on the view that is actually shown while the question is up.
+    NSArray<OPSidebarSection *> *sections = [OPRootViewController op_sidebarSections];
+    [self.sidebar setSections:sections selectedTag:self.selectedTag];
+    __weak typeof(self) weakSelf = self;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Lock Hidden Again?"
+                                                                   message:@"You unlocked Hidden in this session. Lock it again now, or keep it unlocked until Orbis Photos closes. A new session always asks for your passcode or pattern."
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction *lockAction = [UIAlertAction actionWithTitle:@"Lock Again Now"
+                                                         style:UIAlertActionStyleDefault
+                                                       handler:^(UIAlertAction *action) {
+        (void)action;
+        OPRootViewController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.hiddenRelockPromptAnswered = YES;
+        strongSelf.hiddenLeftSinceUnlock = NO;
+        strongSelf.hiddenUnlockedThisSession = NO;
+        [[OPLockManager shared] lockNow];
+        NSArray<OPSidebarSection *> *fresh = [OPRootViewController op_sidebarSections];
+        [strongSelf.sidebar setSections:fresh selectedTag:strongSelf.selectedTag];
+        [strongSelf op_requestHiddenUnlockWithFallbackToLibrary:NO];
+    }];
+    UIAlertAction *keepAction = [UIAlertAction actionWithTitle:@"Keep Unlocked This Session"
+                                                         style:UIAlertActionStyleDefault
+                                                       handler:^(UIAlertAction *action) {
+        (void)action;
+        OPRootViewController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        // Remembered for the rest of this app session: no more questions.
+        strongSelf.hiddenRelockPromptAnswered = YES;
+        strongSelf.hiddenLeftSinceUnlock = NO;
+        [strongSelf op_showItem:item];
+        [strongSelf.sidebar selectTag:item.tag];
+    }];
+    [alert addAction:lockAction];
+    [alert addAction:keepAction];
+    // Default (bold) choice: lock again, the safer option.
+    if (@available(iOS 9.0, *)) alert.preferredAction = lockAction;
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)op_requestHiddenUnlockWithFallbackToLibrary:(BOOL)fallbackToLibrary {
@@ -170,6 +221,10 @@
             }
             return;
         }
+        // Unlocked for this app session; the first return to Hidden asks once.
+        strongSelf.hiddenUnlockedThisSession = YES;
+        strongSelf.hiddenLeftSinceUnlock = NO;
+        strongSelf.hiddenRelockPromptAnswered = NO;
         if (strongSelf.selectedTag == OPSidebarTagHidden) {
             [strongSelf.sidebar setSections:sections selectedTag:OPSidebarTagHidden];
         } else {
