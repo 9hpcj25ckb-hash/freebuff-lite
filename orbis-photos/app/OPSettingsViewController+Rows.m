@@ -243,7 +243,7 @@
     }
     UITableViewCell *cell = [self op_baseCell];
     cell.textLabel.text = @"Version";
-    cell.detailTextLabel.text = @"1.2.1";
+    cell.detailTextLabel.text = @"1.2.2";
     return cell;
 }
 
