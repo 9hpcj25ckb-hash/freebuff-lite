@@ -15,7 +15,7 @@ static const CGFloat OPHeaderHeight = 86.0;
     [self.view addSubview:self.headerView];
 
     self.dateTitleLabel = [UILabel new];
-    self.dateTitleLabel.font = [UIFont systemFontOfSize:28.0 weight:UIFontWeightBold];
+    self.dateTitleLabel.font = [UIFont systemFontOfSize:26.0 weight:UIFontWeightSemibold];
     self.dateTitleLabel.textColor = [UIColor whiteColor];
     self.dateTitleLabel.adjustsFontSizeToFitWidth = YES;
     self.dateTitleLabel.minimumScaleFactor = 0.55;
@@ -25,15 +25,15 @@ static const CGFloat OPHeaderHeight = 86.0;
 
     self.viewModeControl = [[UISegmentedControl alloc] initWithItems:@[@"Years", @"Months", @"Days", @"All Photos"]];
     self.viewModeControl.selectedSegmentIndex = (NSInteger)self.viewMode;
-    self.viewModeControl.backgroundColor = [UIColor blackColor];
-    self.viewModeControl.selectedSegmentTintColor = [UIColor colorWithWhite:0.22 alpha:1.0];
+    self.viewModeControl.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.06];
+    self.viewModeControl.selectedSegmentTintColor = [UIColor colorWithWhite:1.0 alpha:0.20];
     NSDictionary<NSAttributedStringKey, id> *normalText = @{
         NSForegroundColorAttributeName: [UIColor colorWithWhite:0.72 alpha:1.0],
-        NSFontAttributeName: [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium],
+        NSFontAttributeName: [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium],
     };
     NSDictionary<NSAttributedStringKey, id> *selectedText = @{
         NSForegroundColorAttributeName: [UIColor whiteColor],
-        NSFontAttributeName: [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold],
+        NSFontAttributeName: [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold],
     };
     [self.viewModeControl setTitleTextAttributes:normalText forState:UIControlStateNormal];
     [self.viewModeControl setTitleTextAttributes:selectedText forState:UIControlStateSelected];

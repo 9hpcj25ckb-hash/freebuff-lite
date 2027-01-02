@@ -69,13 +69,13 @@
     [self.view addSubview:self.cancelButton];
 
     self.titleLabel = [UILabel new];
-    self.titleLabel.font = [UIFont systemFontOfSize:22.0 weight:UIFontWeightBold];
+    self.titleLabel.font = [UIFont systemFontOfSize:20.0 weight:UIFontWeightSemibold];
     self.titleLabel.textColor = [UIColor whiteColor];
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:self.titleLabel];
 
     self.messageLabel = [UILabel new];
-    self.messageLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightRegular];
+    self.messageLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightRegular];
     self.messageLabel.textColor = OPMutedTextColor();
     self.messageLabel.textAlignment = NSTextAlignmentCenter;
     self.messageLabel.numberOfLines = 0;
@@ -96,7 +96,7 @@
 
     self.forgotButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.forgotButton setTitle:@"Forgot passcode or pattern?" forState:UIControlStateNormal];
-    self.forgotButton.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
+    self.forgotButton.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
     [self.forgotButton setTitleColor:[UIColor systemBlueColor] forState:UIControlStateNormal];
     self.forgotButton.accessibilityLabel = @"Forgot passcode or pattern";
     [self.forgotButton addTarget:self action:@selector(op_forgotTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -140,25 +140,29 @@
 
     CGRect bounds = self.contentView.bounds;
     if (self.patternView) {
-        CGFloat side = MIN(width - 64.0, contentHeight - 12.0);
-        side = MAX(160.0, side);
+        // Compact, centered pattern pad: about 320 pt for 3x3 and 288 pt for
+        // 4x4 on iPad, smaller than the old edge-to-edge pad but still comfy.
+        CGFloat maxSide = (self.patternView.gridSize == 4) ? 288.0 : 320.0;
+        CGFloat side = MIN(maxSide, MIN(width - 120.0, contentHeight - 24.0));
+        side = MAX(180.0, side);
         self.patternView.frame = CGRectMake(floor((bounds.size.width - side) / 2.0),
                                             floor((bounds.size.height - side) / 2.0), side, side);
     } else if (self.textField) {
-        CGFloat fieldWidth = MIN(420.0, width - 64.0);
-        self.textField.frame = CGRectMake(floor((bounds.size.width - fieldWidth) / 2.0), 14.0, fieldWidth, 52.0);
-        self.submitButton.frame = CGRectMake(floor((bounds.size.width - 220.0) / 2.0), 78.0, 220.0, 46.0);
+        CGFloat fieldWidth = MIN(380.0, width - 64.0);
+        self.textField.frame = CGRectMake(floor((bounds.size.width - fieldWidth) / 2.0), 14.0, fieldWidth, 48.0);
+        self.submitButton.frame = CGRectMake(floor((bounds.size.width - 200.0) / 2.0), 70.0, 200.0, 44.0);
     } else {
-        CGFloat dotsHeight = 28.0;
+        // Compact centered numeric keypad.
+        CGFloat dotsHeight = 26.0;
         self.dotsStack.frame = CGRectMake(0.0, 6.0, bounds.size.width, dotsHeight);
-        CGFloat buttonWidth = 78.0;
-        CGFloat buttonHeight = 58.0;
-        CGFloat gapX = 16.0;
+        CGFloat buttonWidth = 70.0;
+        CGFloat buttonHeight = 52.0;
+        CGFloat gapX = 20.0;
         CGFloat gapY = 10.0;
         CGFloat padWidth = buttonWidth * 3.0 + gapX * 2.0;
         CGFloat padHeight = buttonHeight * 4.0 + gapY * 3.0;
         CGFloat top = 6.0 + dotsHeight + 14.0;
-        top = MAX(top, floor((bounds.size.height - padHeight) / 2.0) + 8.0);
+        top = MAX(top, floor((bounds.size.height - padHeight) / 2.0) + 6.0);
         self.keypad.frame = CGRectMake(floor((bounds.size.width - padWidth) / 2.0), top, padWidth, padHeight);
         for (NSUInteger i = 0; i < self.keypadButtons.count; i++) {
             NSUInteger row = i / 3;
@@ -179,13 +183,13 @@
     self.dotsStack.distribution = UIStackViewDistributionEqualSpacing;
     NSMutableArray<UIView *> *dots = [NSMutableArray array];
     for (NSInteger i = 0; i < 8; i++) {
-        UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, 15.0, 15.0)];
-        dot.layer.cornerRadius = 7.5;
-        dot.layer.borderWidth = 1.6;
+        UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, 14.0, 14.0)];
+        dot.layer.cornerRadius = 7.0;
+        dot.layer.borderWidth = 1.5;
         dot.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.55].CGColor;
         dot.backgroundColor = [UIColor clearColor];
-        [dot.widthAnchor constraintEqualToConstant:15.0].active = YES;
-        [dot.heightAnchor constraintEqualToConstant:15.0].active = YES;
+        [dot.widthAnchor constraintEqualToConstant:14.0].active = YES;
+        [dot.heightAnchor constraintEqualToConstant:14.0].active = YES;
         [dots addObject:dot];
         [self.dotsStack addArrangedSubview:dot];
     }
@@ -221,18 +225,18 @@
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
         button.tag = (NSInteger)i;
         button.tintColor = [UIColor whiteColor];
-        button.titleLabel.font = [UIFont systemFontOfSize:28.0 weight:UIFontWeightMedium];
-        button.layer.cornerRadius = 29.0;
+        button.titleLabel.font = [UIFont systemFontOfSize:26.0 weight:UIFontWeightMedium];
+        button.layer.cornerRadius = 26.0;
         if (i == 11) {
             UIImageSymbolConfiguration *config =
-                [UIImageSymbolConfiguration configurationWithPointSize:22.0 weight:UIImageSymbolWeightMedium];
+                [UIImageSymbolConfiguration configurationWithPointSize:20.0 weight:UIImageSymbolWeightMedium];
             [button setImage:[UIImage systemImageNamed:@"delete.left" withConfiguration:config] forState:UIControlStateNormal];
             button.accessibilityLabel = @"Delete";
             [button addTarget:self action:@selector(op_deleteTapped) forControlEvents:UIControlEventTouchUpInside];
         } else if (i == 9) {
             // Bottom-left: Next/Confirm check mark when creating a passcode; blank when unlocking.
             UIImageSymbolConfiguration *config =
-                [UIImageSymbolConfiguration configurationWithPointSize:22.0 weight:UIImageSymbolWeightSemibold];
+                [UIImageSymbolConfiguration configurationWithPointSize:20.0 weight:UIImageSymbolWeightSemibold];
             [button setImage:[UIImage systemImageNamed:@"checkmark" withConfiguration:config] forState:UIControlStateNormal];
             button.accessibilityLabel = @"Next";
             button.tintColor = [UIColor systemBlueColor];
@@ -264,7 +268,7 @@
     self.textField.backgroundColor = [UIColor colorWithWhite:0.10 alpha:1.0];
     self.textField.textColor = [UIColor whiteColor];
     self.textField.tintColor = [UIColor whiteColor];
-    self.textField.font = [UIFont systemFontOfSize:20.0 weight:UIFontWeightMedium];
+    self.textField.font = [UIFont systemFontOfSize:18.0 weight:UIFontWeightMedium];
     self.textField.textAlignment = NSTextAlignmentCenter;
     self.textField.secureTextEntry = YES;
     self.textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
