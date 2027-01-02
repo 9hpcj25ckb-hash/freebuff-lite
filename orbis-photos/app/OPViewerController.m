@@ -11,6 +11,7 @@
 #import "OPInfoViewController.h"
 #import "OPEditorViewController.h"
 #import "OPUtil.h"
+#import "OPDiag.h"
 #import "OPViewerCell.h"
 
 static NSString * const kOPViewerCellID = @"OPViewerCell";
@@ -75,15 +76,21 @@ static NSString * const kOPViewerCellID = @"OPViewerCell";
     [self.collectionView registerClass:[OPViewerCell class] forCellWithReuseIdentifier:kOPViewerCellID];
     [self.view addSubview:self.collectionView];
 
+    // Subtle macOS-style translucent bars over the photo. The blur views are
+    // small, added once, and stay behind the buttons.
     self.topBar = [UIView new];
-    self.topBar.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.62];
+    self.topBar.backgroundColor = [UIColor clearColor];
+    self.topBar.clipsToBounds = YES;
     [self.view addSubview:self.topBar];
+    self.topBarBlur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+    self.topBarBlur.userInteractionEnabled = NO;
+    [self.topBar addSubview:self.topBarBlur];
 
     self.backButton = [self op_makeBackButton];
     [self.topBar addSubview:self.backButton];
 
     self.titleLabel = [UILabel new];
-    self.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
+    self.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
     self.titleLabel.textColor = [UIColor whiteColor];
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
     self.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -92,11 +99,20 @@ static NSString * const kOPViewerCellID = @"OPViewerCell";
     self.heartButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.heartButton.tintColor = [UIColor whiteColor];
     [self.heartButton addTarget:self action:@selector(op_toggleFavorite) forControlEvents:UIControlEventTouchUpInside];
+    OPAddHoverLift(self.heartButton);
     [self.topBar addSubview:self.heartButton];
+    self.topBarHairline = [UIView new];
+    self.topBarHairline.backgroundColor = OPHairlineColor();
+    self.topBarHairline.userInteractionEnabled = NO;
+    [self.topBar addSubview:self.topBarHairline];
 
     self.bottomBar = [UIView new];
-    self.bottomBar.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.62];
+    self.bottomBar.backgroundColor = [UIColor clearColor];
+    self.bottomBar.clipsToBounds = YES;
     [self.view addSubview:self.bottomBar];
+    self.bottomBarBlur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+    self.bottomBarBlur.userInteractionEnabled = NO;
+    [self.bottomBar addSubview:self.bottomBarBlur];
 
     self.shareButton = [self op_makeBottomButtonWithTitle:@"Share"
                                                   symbol:@"square.and.arrow.up"
@@ -114,6 +130,10 @@ static NSString * const kOPViewerCellID = @"OPViewerCell";
     [self.bottomBar addSubview:self.editButton];
     [self.bottomBar addSubview:self.infoButton];
     [self.bottomBar addSubview:self.deleteButton];
+    self.bottomBarHairline = [UIView new];
+    self.bottomBarHairline.backgroundColor = OPHairlineColor();
+    self.bottomBarHairline.userInteractionEnabled = NO;
+    [self.bottomBar addSubview:self.bottomBarHairline];
 
     [self op_applyChromeAnimated:NO];
     [self op_updateChromeForCurrentAsset];
@@ -132,6 +152,11 @@ static NSString * const kOPViewerCellID = @"OPViewerCell";
     CGFloat bottomHeight = safeBottom + 56.0;
     self.topBar.frame = CGRectMake(0.0, 0.0, size.width, topHeight);
     self.bottomBar.frame = CGRectMake(0.0, size.height - bottomHeight, size.width, bottomHeight);
+    self.topBarBlur.frame = self.topBar.bounds;
+    self.bottomBarBlur.frame = self.bottomBar.bounds;
+    CGFloat hair = 1.0 / MAX(1.0, self.traitCollection.displayScale);
+    self.topBarHairline.frame = CGRectMake(0.0, topHeight - hair, size.width, hair);
+    self.bottomBarHairline.frame = CGRectMake(0.0, 0.0, size.width, hair);
 
     if (!CGSizeEqualToSize(size, self.lastLayoutSize)) {
         self.lastLayoutSize = size;
@@ -319,15 +344,26 @@ static NSString * const kOPViewerCellID = @"OPViewerCell";
 - (void)op_editCurrent {
     PHAsset *asset = [self op_currentAsset];
     if (!asset || asset.mediaType != PHAssetMediaTypeImage) return;
-    OPEditorViewController *editor = [[OPEditorViewController alloc] initWithAsset:asset];
+    if (self.presentedViewController) return;
+    OPDiagLog(@"viewer op_editCurrent: opening editor");
     __weak typeof(self) weakSelf = self;
-    editor.onSaved = ^(BOOL saved, BOOL asCopy) {
-        (void)asCopy;
+    // Present on the next main-queue turn so the button's touch event is fully
+    // finished before the full-screen editor takes over.
+    dispatch_async(dispatch_get_main_queue(), ^{
         OPViewerController *strongSelf = weakSelf;
-        if (!strongSelf || !saved) return;
-        [strongSelf op_reloadCurrentPage];
-    };
-    [self presentViewController:editor animated:YES completion:nil];
+        if (!strongSelf || strongSelf.presentedViewController) return;
+        OPEditorViewController *editor = [[OPEditorViewController alloc] initWithAsset:asset];
+        editor.onSaved = ^(BOOL saved, BOOL asCopy) {
+            (void)asCopy;
+            OPViewerController *innerSelf = weakSelf;
+            if (!innerSelf || !saved) return;
+            [innerSelf op_reloadCurrentPage];
+        };
+        OPDiagLog(@"viewer op_editCurrent: presenting editor");
+        [strongSelf presentViewController:editor animated:YES completion:^{
+            OPDiagLog(@"viewer op_editCurrent: editor presented");
+        }];
+    });
 }
 
 - (void)op_reloadCurrentPage {
