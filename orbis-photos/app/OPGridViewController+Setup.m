@@ -70,8 +70,11 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
     self.collectionView.showsVerticalScrollIndicator = YES;
     self.collectionView.indicatorStyle = UIScrollViewIndicatorStyleWhite;
     self.collectionView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAutomatic;
-    // Drag out to other apps or Orbis targets; the delegate methods live in
-    // OPGridViewController+DragDrop.m.
+    // Drag out to other apps or Orbis targets. The collection view's built-in
+    // drag interaction owns the long press; the drag delegate in
+    // OPGridViewController+DragDrop.m implements the SDK's required selector
+    // collectionView:itemsForBeginningDragSession:atIndexPath: (the old code
+    // used the wrong selector name, so UIKit never started a drag session).
     self.collectionView.dragInteractionEnabled = YES;
     self.collectionView.dragDelegate = (id<UICollectionViewDragDelegate>)self;
     [self.collectionView addInteraction:[[UIDropInteraction alloc] initWithDelegate:(id<UIDropInteractionDelegate>)self]];
