@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Orbis Photos - albums tab.
+// Orbis Photos - albums list (Albums tab, or Shared Albums from the sidebar).
 //
 // Lists the useful smart albums (Favorites, Videos, Live Photos, Screenshots,
-// Slo-mo, Time-lapse, Panoramas) and every album the user made. Each row shows
-// one small poster thumbnail; the list is built on a background queue and is
-// reloaded when the photo library changes. The album model and row cell live
-// in OPAlbumsSupport.h/.m.
+// Slo-mo, Time-lapse, Panoramas) and every album the user made, or only shared
+// albums in shared-only mode. Each row shows one small poster thumbnail; the
+// list is built on a background queue and is reloaded when the photo library
+// changes. The album model and row cell live in OPAlbumsSupport.h/.m.
+// The list is pitch black with Finder-like section titles and clean dividers.
 
 #import "OPAlbumsViewController.h"
 #import "OPAlbumsSupport.h"
@@ -14,6 +15,34 @@
 #import "OPUtil.h"
 #import "OPDiag.h"
 #import <PhotosUI/PhotosUI.h>
+
+#pragma mark - Section header
+
+@interface OPAlbumSectionHeaderView : UIView
+@property (nonatomic, strong) UILabel *titleLabel;
+@end
+
+@implementation OPAlbumSectionHeaderView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.backgroundColor = [UIColor blackColor];
+    _titleLabel = [[UILabel alloc] init];
+    _titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
+    _titleLabel.textColor = [UIColor colorWithWhite:0.55 alpha:1.0];
+    _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    [self addSubview:_titleLabel];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.titleLabel.frame = CGRectMake(20.0, self.bounds.size.height - 24.0,
+                                       MAX(0.0, self.bounds.size.width - 40.0), 16.0);
+}
+
+@end
 
 #pragma mark - Albums view controller
 
@@ -24,6 +53,7 @@
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) OPStateView *stateView;
 
+@property (nonatomic, assign) BOOL sharedOnly;
 @property (nonatomic, assign) BOOL loading;
 @property (nonatomic, assign) BOOL allowed;
 @property (nonatomic, assign) BOOL limited;
@@ -44,6 +74,12 @@
     return self;
 }
 
+- (instancetype)initWithSharedAlbumsOnly:(BOOL)sharedOnly {
+    self = [self initWithNibName:nil bundle:nil];
+    if (self) _sharedOnly = sharedOnly;
+    return self;
+}
+
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [[PHPhotoLibrary sharedPhotoLibrary] unregisterChangeObserver:self];
@@ -52,16 +88,21 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     OPDiagLog(@"OPAlbumsViewController viewDidLoad: start");
-    self.view.backgroundColor = [UIColor systemBackgroundColor];
-    self.title = @"Albums";
+    self.view.backgroundColor = [UIColor blackColor];
+    self.title = self.sharedOnly ? @"Shared Albums" : @"Albums";
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
 
-    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
-    self.tableView.rowHeight = 76.0;
-    self.tableView.backgroundColor = [UIColor systemBackgroundColor];
+    self.tableView.rowHeight = 66.0;
+    self.tableView.backgroundColor = [UIColor blackColor];
+    self.tableView.separatorColor = OPHairlineColor();
+    self.tableView.separatorInset = UIEdgeInsetsMake(0.0, 82.0, 0.0, 0.0);
+    self.tableView.sectionHeaderTopPadding = 0.0;
+    self.tableView.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+    self.tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAutomatic;
     [self.tableView registerClass:[OPAlbumCell class] forCellReuseIdentifier:kOPAlbumCellID];
     [self.view addSubview:self.tableView];
     [NSLayoutConstraint activateConstraints:@[
@@ -157,10 +198,13 @@
         return;
     }
     UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, self.tableView.bounds.size.width, 56.0)];
+    footer.backgroundColor = [UIColor blackColor];
     footer.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setTitle:@"Limited photo access · Manage" forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
+    button.tintColor = [UIColor systemBlueColor];
+    button.backgroundColor = [UIColor blackColor];
     button.frame = footer.bounds;
     button.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     button.accessibilityHint = @"Choose which photos Orbis Photos can see";
@@ -201,6 +245,9 @@
     if (self.smartAlbums.count == 0 && self.userAlbums.count == 0) {
         if (self.loading) {
             [self.stateView showLoadingWithText:@"Loading Albums…"];
+        } else if (self.sharedOnly) {
+            [self.stateView showMessage:@"No Shared Albums\nAlbums you share or join in Photos appear here."
+                             buttonTitle:nil];
         } else {
             [self.stateView showMessage:@"No Albums\nAlbums you create in Photos appear here." buttonTitle:nil];
         }
@@ -232,43 +279,59 @@
         self.loading = YES;
         [self op_updateState];
     }
+    BOOL sharedOnly = self.sharedOnly;
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSMutableArray<OPAlbum *> *smart = [NSMutableArray array];
         NSMutableArray<OPAlbum *> *user = [NSMutableArray array];
         @autoreleasepool {
-            NSArray<NSNumber *> *smartSubtypes = @[
-                @(PHAssetCollectionSubtypeSmartAlbumFavorites),
-                @(PHAssetCollectionSubtypeSmartAlbumVideos),
-                @(PHAssetCollectionSubtypeSmartAlbumLivePhotos),
-                @(PHAssetCollectionSubtypeSmartAlbumScreenshots),
-                @(PHAssetCollectionSubtypeSmartAlbumSlomoVideos),
-                @(PHAssetCollectionSubtypeSmartAlbumTimelapses),
-                @(PHAssetCollectionSubtypeSmartAlbumPanoramas),
-            ];
-            for (NSNumber *subtypeNumber in smartSubtypes) {
-                PHAssetCollectionSubtype subtype = (PHAssetCollectionSubtype)subtypeNumber.integerValue;
-                PHAssetCollection *collection =
-                    [PHAssetCollection fetchAssetCollectionsWithType:PHAssetCollectionTypeSmartAlbum
-                                                             subtype:subtype
-                                                             options:nil].firstObject;
-                if (!collection) continue;
-                OPAlbum *album = [OPAlbumsViewController op_makeAlbumWithCollection:collection];
-                if (album) [smart addObject:album];
-            }
-
-            PHFetchResult<PHAssetCollection *> *userCollections =
-                [PHAssetCollection fetchAssetCollectionsWithType:PHAssetCollectionTypeAlbum
-                                                         subtype:PHAssetCollectionSubtypeAny
-                                                         options:nil];
-            [userCollections enumerateObjectsUsingBlock:^(PHAssetCollection *collection, NSUInteger idx, BOOL *stop) {
-                (void)idx;
-                (void)stop;
-                @autoreleasepool {
+            if (sharedOnly) {
+                PHFetchResult<PHAssetCollection *> *sharedCollections =
+                    [PHAssetCollection fetchAssetCollectionsWithType:PHAssetCollectionTypeAlbum
+                                                             subtype:PHAssetCollectionSubtypeAlbumCloudShared
+                                                             options:nil];
+                [sharedCollections enumerateObjectsUsingBlock:^(PHAssetCollection *collection, NSUInteger idx, BOOL *stop) {
+                    (void)idx;
+                    (void)stop;
+                    @autoreleasepool {
+                        OPAlbum *album = [OPAlbumsViewController op_makeAlbumWithCollection:collection];
+                        if (album && album.title.length > 0) [user addObject:album];
+                    }
+                }];
+            } else {
+                NSArray<NSNumber *> *smartSubtypes = @[
+                    @(PHAssetCollectionSubtypeSmartAlbumFavorites),
+                    @(PHAssetCollectionSubtypeSmartAlbumVideos),
+                    @(PHAssetCollectionSubtypeSmartAlbumLivePhotos),
+                    @(PHAssetCollectionSubtypeSmartAlbumScreenshots),
+                    @(PHAssetCollectionSubtypeSmartAlbumSlomoVideos),
+                    @(PHAssetCollectionSubtypeSmartAlbumTimelapses),
+                    @(PHAssetCollectionSubtypeSmartAlbumPanoramas),
+                ];
+                for (NSNumber *subtypeNumber in smartSubtypes) {
+                    PHAssetCollectionSubtype subtype = (PHAssetCollectionSubtype)subtypeNumber.integerValue;
+                    PHAssetCollection *collection =
+                        [PHAssetCollection fetchAssetCollectionsWithType:PHAssetCollectionTypeSmartAlbum
+                                                                 subtype:subtype
+                                                                 options:nil].firstObject;
+                    if (!collection) continue;
                     OPAlbum *album = [OPAlbumsViewController op_makeAlbumWithCollection:collection];
-                    if (album && album.title.length > 0) [user addObject:album];
+                    if (album) [smart addObject:album];
                 }
-            }];
+
+                PHFetchResult<PHAssetCollection *> *userCollections =
+                    [PHAssetCollection fetchAssetCollectionsWithType:PHAssetCollectionTypeAlbum
+                                                             subtype:PHAssetCollectionSubtypeAny
+                                                             options:nil];
+                [userCollections enumerateObjectsUsingBlock:^(PHAssetCollection *collection, NSUInteger idx, BOOL *stop) {
+                    (void)idx;
+                    (void)stop;
+                    @autoreleasepool {
+                        OPAlbum *album = [OPAlbumsViewController op_makeAlbumWithCollection:collection];
+                        if (album && album.title.length > 0) [user addObject:album];
+                    }
+                }];
+            }
             [user sortUsingComparator:^NSComparisonResult(OPAlbum *a, OPAlbum *b) {
                 return [a.title localizedCaseInsensitiveCompare:b.title];
             }];
@@ -327,10 +390,23 @@
     return (NSInteger)[self op_albumsForSection:section].count;
 }
 
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    (void)tableView;
+- (NSString *)op_sectionTitleForSection:(NSInteger)section {
+    if (self.sharedOnly) return @"Shared Albums";
     if (self.smartAlbums.count > 0 && section == 0) return @"Media Types";
     return @"My Albums";
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    (void)tableView;
+    (void)section;
+    return 44.0;
+}
+
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    (void)tableView;
+    OPAlbumSectionHeaderView *header = [[OPAlbumSectionHeaderView alloc] initWithFrame:CGRectZero];
+    header.titleLabel.text = [[self op_sectionTitleForSection:section] uppercaseString];
+    return header;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -338,7 +414,7 @@
                                                                        forIndexPath:indexPath];
     NSArray<OPAlbum *> *albums = [self op_albumsForSection:indexPath.section];
     if (indexPath.row >= 0 && (NSUInteger)indexPath.row < albums.count) {
-        [cell configureWithAlbum:albums[(NSUInteger)indexPath.row] manager:OPThumbnailManager()];
+        [cell configureWithAlbum:albums[(NSUInteger)indexPath.row]];
     }
     return cell;
 }
