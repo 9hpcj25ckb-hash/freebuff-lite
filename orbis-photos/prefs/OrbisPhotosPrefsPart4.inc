@@ -92,12 +92,6 @@
     } else if ([key isEqualToString:OPKeyLockPatternGrid]) {
         if (![OPPrefs lockEnabled]) [OPPrefs setLockPatternGrid:(index == 1 ? 4 : 3)];
         [self op_setSavedStatusForOverride:NO];
-    } else if ([key isEqualToString:OPKeyLockGraceSeconds]) {
-        NSArray<NSNumber *> *values = @[@15, @30, @60, @300];
-        if (index >= 0 && index < (NSInteger)values.count) {
-            [OPPrefs setLockGraceSeconds:values[(NSUInteger)index].integerValue];
-        }
-        [self op_setSavedStatusForOverride:NO];
     } else if ([key isEqualToString:OPKeyThumbQuality]) {
         [OPPrefs setThumbQuality:OPThumbQualityClamped((int)index)];
         [self op_setSavedStatusForOverride:NO];
