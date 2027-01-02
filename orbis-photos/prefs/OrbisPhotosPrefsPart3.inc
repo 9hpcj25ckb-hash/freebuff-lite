@@ -13,7 +13,7 @@
     UILabel *title = [self op_labelWithText:@"Orbis Photos"
                                        font:[UIFont systemFontOfSize:30.0 weight:UIFontWeightBold]
                                       color:[UIColor whiteColor]];
-    UILabel *subtitle = [self op_labelWithText:@"Version 1.2.0 · Shared with the Orbis Photos app"
+    UILabel *subtitle = [self op_labelWithText:@"Version 1.2.1 · Shared with the Orbis Photos app"
                                           font:[UIFont systemFontOfSize:13.0 weight:UIFontWeightRegular]
                                          color:[UIColor colorWithWhite:0.62 alpha:1.0]];
     [_contentStack addArrangedSubview:title];
@@ -60,7 +60,7 @@
     [self op_buildGridSection];
     [self op_buildOverrideSection];
     [self op_buildLockSection];
-    [self op_buildTimingSection];
+    [self op_buildLockBehaviorSection];
     [self op_buildThumbnailsSection];
     [self op_buildSharingSection];
     [self op_buildAboutSection];
@@ -160,21 +160,9 @@
     [self op_endSection];
 }
 
-- (void)op_buildTimingSection {
-    NSInteger grace = [OPPrefs lockGraceSeconds];
-    NSArray<NSNumber *> *values = @[@15, @30, @60, @300];
-    NSInteger index = 2;
-    for (NSUInteger i = 0; i < values.count; i++) {
-        if (values[i].integerValue == grace) { index = (NSInteger)i; break; }
-    }
-    [self op_sectionWithTitle:@"Unlock Timing"
-                       footer:@"After you unlock, Hidden stays unlocked while you use Orbis Photos. When you come back after this time, Orbis asks again. After 4 wrong attempts, each further wrong attempt adds a 30 second wait, up to 5 minutes."];
-    [self op_segmentRowTitle:@"Ask Again After"
-                         key:OPKeyLockGraceSeconds
-                       items:@[@"15 s", @"30 s", @"60 s", @"5 min"]
-                    selected:index
-                     enabled:YES
-                      search:@"grace timeout ask again minutes unlock session"];
+- (void)op_buildLockBehaviorSection {
+    [self op_sectionWithTitle:@"Hidden Lock Behavior"
+                       footer:@"There is no timed re-lock. After you unlock Hidden, it stays unlocked while you use Orbis Photos. If you leave Hidden and come back in the same app session, Orbis asks once: Lock Again Now, or Keep Unlocked This Session. Keeping it unlocked is remembered until Orbis Photos closes; a new session always asks for your passcode or pattern. After 4 wrong attempts, each further wrong attempt adds a 30 second wait, up to 5 minutes."];
     [self op_endSection];
 }
 
@@ -219,7 +207,7 @@
 - (void)op_buildAboutSection {
     [self op_sectionWithTitle:@"About"
                        footer:@"The app, this Settings page and the SpringBoard tweak share preferences in com.nirab.orbisphotos. The app works fully when the tweak is not loaded."];
-    [self op_statusRowTitle:@"Version" value:@"1.2.0" search:@"about version build"];
+    [self op_statusRowTitle:@"Version" value:@"1.2.1" search:@"about version build"];
     [self op_buttonRowTitle:@"Open Orbis Photos" tag:1 search:@"open launch orbis photos app"];
     [self op_endSection];
 }
