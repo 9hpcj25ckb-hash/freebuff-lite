@@ -7,12 +7,12 @@ wrapper, Orbis Grove, Buffy Ask, or any other part.
 | | |
 | --- | --- |
 | Device | iPad 6th generation (iPad7,6), iPadOS 17.7.10, rootless Dopamine, 2 GB RAM |
-| Package | `com.nirab.orbisphotos_1.0.0_iphoneos-arm64.deb` (`Architecture: iphoneos-arm64`) |
+| Package | `com.nirab.orbisphotos_1.0.1_iphoneos-arm64.deb` (`Architecture: iphoneos-arm64`) |
 | Bundle | `com.nirab.orbisphotos`, app name **Orbis Photos**, executable `OrbisPhotos` |
 | Install path | `/var/jb/Applications/OrbisPhotos.app` |
 | Built with | Objective-C, UIKit, PhotoKit (Apple system frameworks only) |
 | License | GPL-3.0-or-later (`LICENSE`, `NOTICE`) |
-| State | Version 1.0.0. Compiled and statically checked. Not yet tested on an iPad. |
+| State | Version 1.0.1: launch crash fix, ldid rootless signing, temporary launch diagnostics. Compiled and statically checked; not yet tested on an iPad. |
 
 ## Features
 
@@ -95,12 +95,39 @@ the main thread. See `NOTICE` for the credit.
 - **No extra weight:** no third-party libraries, no web views, no background
   timers, no analytics, no network code of our own.
 
+## Changes in 1.0.1
+
+Version 1.0.0 installed on the iPad but aborted at launch.
+
+- **Launch crash fix:** in `OPGridViewController` `op_setupBanner`, the
+  limited-access banner was added to `self.view` after constraints linking it
+  to `self.view` were activated. Auto Layout raises an exception for anchors
+  with no common ancestor, so the app aborted in `viewDidLoad`. The banner is
+  now added to the view before those constraints.
+- **Rootless signing:** the executable is signed with `ldid-procursus` and
+  `packaging/entitlements.plist` (`platform-application`,
+  `com.apple.private.security.no-sandbox`,
+  `com.apple.private.security.container-required` false,
+  `com.apple.private.security.storage.AppBundles`,
+  `com.apple.private.security.storage.AppDataContainers`). There is no
+  `_CodeSignature` folder and no `codesign` step.
+- **Info.plist:** added `NSPhotoLibraryAddUsageDescription`.
+- **Diagnostics (temporary):** `app/OPDiag.*` installs
+  `NSSetUncaughtExceptionHandler` and writes the exception name, reason and
+  `callStackSymbols` to `NSTemporaryDirectory()/orbis-crash.log` and stderr.
+  Milestones go to the same file: start of `main`, after
+  `application:didFinishLaunching`, `OPGridViewController` `viewDidLoad`
+  start/end, before/after `op_refreshAccess`, `OPRequestPhotoAccess`, and
+  `OPAlbumsViewController` `viewDidLoad`. Read it over SSH with
+  `find /var/mobile/Containers/Data/Application -name orbis-crash.log` (or
+  check `/tmp/orbis-crash.log`).
+
 ## Install
 
 ### Filza (recommended, does not need a repo)
 
 1. On the iPad, download the release asset
-   `com.nirab.orbisphotos_1.0.0_iphoneos-arm64.deb` from the release page
+   `com.nirab.orbisphotos_1.0.1_iphoneos-arm64.deb` from the release page
    (or copy it to the iPad with SSH/SFTP).
 2. Open the `.deb` in Filza (for example from Downloads) and tap **Install**.
 3. Wait for the installer to finish. The postinst runs
@@ -114,11 +141,11 @@ the main thread. See `NOTICE` for the credit.
 Terminal (SSH) alternative:
 
 ```sh
-scp com.nirab.orbisphotos_1.0.0_iphoneos-arm64.deb root@<ipad-ip>:/var/mobile/
-ssh root@<ipad-ip> '/var/jb/usr/bin/dpkg -i /var/mobile/com.nirab.orbisphotos_1.0.0_iphoneos-arm64.deb'
+scp com.nirab.orbisphotos_1.0.1_iphoneos-arm64.deb root@<ipad-ip>:/var/mobile/
+ssh root@<ipad-ip> '/var/jb/usr/bin/dpkg -i /var/mobile/com.nirab.orbisphotos_1.0.1_iphoneos-arm64.deb'
 ```
 
-This was not run on the iPad yet.
+The 1.0.0 package installed cleanly this way; 1.0.1 is not yet tested on the iPad.
 
 ### Sileo
 
@@ -149,14 +176,15 @@ added to GitHub Pages later.
 ### Release (GitHub Actions, macOS)
 
 Actions → **Orbis Photos release** → Run workflow. Inputs: `tag` (default
-`orbis-photos-v1.0`) and `title`. The workflow:
+`orbis-photos-v1.0.1`) and `title`. The workflow:
 
 1. checks out the repository;
-2. runs `python3 orbis-photos/tools/build_photos.py --toolchain xcrun --clean`
-   on `macos-15` (`xcrun --sdk iphoneos clang`, `codesign -f -s - -i
-   com.nirab.orbisphotos`);
-3. runs `validate_photos.py` on the `.deb`;
-4. creates or updates the release with `--latest=false`, uploads the `.deb`,
+2. installs `ldid-procursus` with Homebrew;
+3. runs `python3 orbis-photos/tools/build_photos.py --toolchain xcrun --clean`
+   on `macos-15` (`xcrun --sdk iphoneos clang`, then `ldid -S
+   packaging/entitlements.plist -Icom.nirab.orbisphotos`);
+4. runs `validate_photos.py` on the `.deb`;
+5. creates or updates the release with `--latest=false`, uploads the `.deb`,
    and prints the release URL.
 
 The workflow is manual only, so it never overlaps with `ios.yml`.
@@ -166,7 +194,7 @@ The workflow is manual only, so it never overlaps with `ios.yml`.
 ```sh
 python3 orbis-photos/tools/build_photos.py --toolchain zig
 python3 orbis-photos/tools/validate_photos.py \
-  orbis-photos/dist/com.nirab.orbisphotos_1.0.0_iphoneos-arm64.deb
+  orbis-photos/dist/com.nirab.orbisphotos_1.0.1_iphoneos-arm64.deb
 ```
 
 This needs the local toolchain in `orbis-photos/.toolchain` (`zig-bin`,
@@ -186,6 +214,7 @@ Edit `orbis-photos/VERSION` only. The build script writes it into
 | --- | --- |
 | `app/Info.plist` | App bundle plist (iPad only, iPadOS 15.0+, icons, Photos usage text) |
 | `app/main.m`, `app/OPAppDelegate.*` | Entry point and two-tab window |
+| `app/OPDiag.*` | Temporary launch diagnostics: uncaught exception handler and milestone log (`orbis-crash.log`) |
 | `app/OPUtil.*` | Access, thumbnail managers and options, formatters, favorite/delete, share helper |
 | `app/OPGridViewController.*` | Photos grid core: lifecycle, setup, access, caching hookup, cell sizing |
 | `app/OPGridViewController+Private.h` | Private grid interface shared by its categories |
@@ -205,12 +234,13 @@ Edit `orbis-photos/VERSION` only. The build script writes it into
 | `app/OPInfoViewController.*` | Info sheet |
 | `app/OPStateView.*` | Loading and message view |
 | `packaging/control`, `postinst`, `postrm` | Debian package metadata and scripts |
+| `packaging/entitlements.plist` | Rootless SpringBoard entitlements for ldid signing |
 | `tools/build_photos.py` | Build script (zig or xcrun) |
 | `tools/mkdeb.py` | Pure-Python `.deb` writer (ar + tar.gz + md5sums) |
 | `tools/make_icon.py` | Pure-Python icon generator (named icon sizes in `ICON_SPECS`) |
 | `tools/validate_photos.py` | Package and source validator |
 | `LICENSE`, `NOTICE` | GPL-3.0-or-later text and third-party credit |
-| `VERSION` | Package version (1.0.0) |
+| `VERSION` | Package version (1.0.1) |
 
 ## What was checked, and what was not
 
@@ -218,7 +248,9 @@ Checked locally (Linux, Zig 0.15.1 + ldid + pure-Python packer):
 
 - all app sources compile to an arm64 Mach-O with no errors and no warnings
   from our files;
-- ldid signs the executable with identifier `com.nirab.orbisphotos`;
+- ldid signs the executable with identifier `com.nirab.orbisphotos` and the
+  rootless entitlements in `packaging/entitlements.plist`; the package has no
+  `_CodeSignature` folder;
 - the `.deb` has the expected control fields, payload paths, md5sums, app
   plist, PNG icons and Mach-O checks;
 - the validator checks the low-memory rules in the source: the grid and cell
@@ -226,8 +258,9 @@ Checked locally (Linux, Zig 0.15.1 + ldid + pure-Python packer):
   bounded caching window; the viewer caps requests at screen size (2048 px);
 - `dpkg-deb` reads the package (`-I`, `-c`, `-x`).
 
-Not yet tested on an iPad:
+Not yet tested on an iPad (version 1.0.1):
 
+- install, postinst, Home Screen launch from SpringBoard, and the crash log;
 - Filza install, postinst, and the Home Screen icon (uicache);
 - Photos permission prompt and the limited-library picker;
 - grid smoothness, scrolling, memory use and rotation with a real library;
