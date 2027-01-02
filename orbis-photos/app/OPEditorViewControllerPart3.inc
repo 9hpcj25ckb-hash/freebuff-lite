@@ -148,8 +148,6 @@
         return NO;
     }
 
-    CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    NSDictionary *options = @{(__bridge NSString *)kCGImageDestinationLossyCompressionQuality: @0.92};
     NSURL *writeURL = nil;
     NSString *tempPath = nil;
 
@@ -163,8 +161,7 @@
         PHContentEditingOutput *output = [[PHContentEditingOutput alloc] initWithContentEditingInput:input];
         writeURL = output.renderedContentURL;
         NSError *writeError = nil;
-        if (!writeURL || ![self op_writeImage:rendered toURL:writeURL colorSpace:colorSpace options:options error:&writeError]) {
-            if (colorSpace) CGColorSpaceRelease(colorSpace);
+        if (!writeURL || ![self op_writeImage:rendered toURL:writeURL error:&writeError]) {
             if (outError) *outError = writeError ?: makeError(@"The edited photo could not be written.");
             return NO;
         }
@@ -183,7 +180,6 @@
             dispatch_semaphore_signal(semaphore);
         }];
         dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
-        if (colorSpace) CGColorSpaceRelease(colorSpace);
         if (!changeOK) {
             if (outError) *outError = changeError ?: makeError(@"The photo could not be saved.");
             return NO;
@@ -192,8 +188,7 @@
     }
 
     NSError *writeError = nil;
-    BOOL wrote = [self op_writeImage:rendered toURL:writeURL colorSpace:colorSpace options:options error:&writeError];
-    if (colorSpace) CGColorSpaceRelease(colorSpace);
+    BOOL wrote = [self op_writeImage:rendered toURL:writeURL error:&writeError];
     if (!wrote) {
         if (tempPath) [[NSFileManager defaultManager] removeItemAtPath:tempPath error:nil];
         if (outError) *outError = writeError ?: makeError(@"The edited copy could not be written.");
@@ -218,29 +213,71 @@
     return YES;
 }
 
+// Renders the full-size edited image into its own Quartz bitmap through a CPU
+// CIContext bound to that bitmap, then writes a JPEG with ImageIO. No GPU
+// destination and no Metal CIContext are involved.
 - (BOOL)op_writeImage:(CIImage *)image
                 toURL:(NSURL *)url
-           colorSpace:(CGColorSpaceRef)colorSpace
-              options:(NSDictionary *)options
                 error:(NSError **)outError {
-    CIContext *context = OPEditorSharedContext();
-    NSError *error = nil;
-    BOOL ok = NO;
-    if (context) {
-        @try {
-            ok = [context writeJPEGRepresentationOfImage:image
-                                                   toURL:url
-                                              colorSpace:colorSpace
-                                                 options:options
-                                                   error:&error];
-        } @catch (NSException *exception) {
-            (void)exception;
-            ok = NO;
-            error = nil;
-        }
+    NSError *(^fail)(NSString *) = ^NSError *(NSString *message) {
+        return [NSError errorWithDomain:@"com.nirab.orbisphotos.editor" code:12
+                               userInfo:@{NSLocalizedDescriptionKey: message}];
+    };
+    if (!image || !url) {
+        if (outError) *outError = fail(@"The edited photo could not be written.");
+        return NO;
     }
-    if (!ok && outError) *outError = error ?: [NSError errorWithDomain:@"com.nirab.orbisphotos.editor" code:12
-                                                              userInfo:@{NSLocalizedDescriptionKey: @"The edited photo could not be written."}];
+    CGRect extent = image.extent;
+    if (CGRectIsEmpty(extent) || CGRectIsInfinite(extent)) {
+        if (outError) *outError = fail(@"The edited photo is empty. Change the crop and try again.");
+        return NO;
+    }
+    size_t width = (size_t)ceil(extent.size.width);
+    size_t height = (size_t)ceil(extent.size.height);
+    if (width < 1 || height < 1 || width > 8192 || height > 8192) {
+        if (outError) *outError = fail(@"This photo is too large to save from the editor.");
+        return NO;
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef bitmap = NULL;
+    if (space) {
+        bitmap = CGBitmapContextCreate(NULL, width, height, 8, width * 4, space,
+                                       kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+        CGColorSpaceRelease(space);
+    }
+    if (!bitmap) {
+        if (outError) *outError = fail(@"The edited photo could not be written.");
+        return NO;
+    }
+    OPDiagLog(@"editor save: rendering %zux%zu on a CPU CGContext", width, height);
+    @try {
+        NSDictionary<CIContextOption, id> *contextOptions = @{kCIContextCacheIntermediates: @NO};
+        CIContext *context = [CIContext contextWithCGContext:bitmap options:contextOptions];
+        if (context) {
+            [context drawImage:image
+                        inRect:CGRectMake(0.0, 0.0, (CGFloat)width, (CGFloat)height)
+                      fromRect:extent];
+        }
+    } @catch (NSException *exception) {
+        OPDiagLog(@"editor save render exception: %@", exception.reason ?: @"?");
+    }
+    CGImageRef cg = CGBitmapContextCreateImage(bitmap);
+    CGContextRelease(bitmap);
+    if (!cg) {
+        if (outError) *outError = fail(@"The edited photo could not be written.");
+        return NO;
+    }
+    BOOL ok = NO;
+    NSDictionary *destOptions = @{(__bridge NSString *)kCGImageDestinationLossyCompressionQuality: @0.92};
+    CGImageDestinationRef destination = CGImageDestinationCreateWithURL((__bridge CFURLRef)url,
+                                                                         CFSTR("public.jpeg"), 1, NULL);
+    if (destination) {
+        CGImageDestinationAddImage(destination, cg, (__bridge CFDictionaryRef)destOptions);
+        ok = CGImageDestinationFinalize(destination);
+        CFRelease(destination);
+    }
+    CGImageRelease(cg);
+    if (!ok && outError) *outError = fail(@"The edited photo could not be written.");
     return ok;
 }
 

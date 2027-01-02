@@ -11,8 +11,7 @@
     __weak typeof(self) weakSelf = self;
     dispatch_async(OPEditorRenderQueue(), ^{
         @autoreleasepool {
-            CIContext *context = OPEditorSharedContext();
-            if (!context) return;
+            if (!OPEditorSharedContext()) return;
             CGRect extent = source.extent;
             CGFloat side = MAX(extent.size.width, extent.size.height);
             CGFloat scale = side > 160.0 ? (160.0 / side) : 1.0;
@@ -26,15 +25,7 @@
                         OPEditModel *temp = [OPEditModel new];
                         temp.filterIndex = i;
                         CIImage *output = [temp colorAdjustedImage:small];
-                        CGRect outExtent = output.extent;
-                        if (outExtent.size.width >= 1.0 && outExtent.size.height >= 1.0 &&
-                            !CGRectIsInfinite(outExtent) && !CGRectIsEmpty(outExtent)) {
-                            CGImageRef cg = [context createCGImage:output fromRect:outExtent];
-                            if (cg) {
-                                thumb = [UIImage imageWithCGImage:cg];
-                                CGImageRelease(cg);
-                            }
-                        }
+                        thumb = OPEditorRenderImage(output, 160.0);
                     } @catch (NSException *exception) {
                         (void)exception;
                     }
