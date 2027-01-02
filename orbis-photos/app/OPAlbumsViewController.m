@@ -12,6 +12,7 @@
 #import "OPGridViewController.h"
 #import "OPStateView.h"
 #import "OPUtil.h"
+#import "OPDiag.h"
 #import <PhotosUI/PhotosUI.h>
 
 #pragma mark - Albums view controller
@@ -50,6 +51,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    OPDiagLog(@"OPAlbumsViewController viewDidLoad: start");
     self.view.backgroundColor = [UIColor systemBackgroundColor];
     self.title = @"Albums";
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
@@ -96,6 +98,7 @@
                                              selector:@selector(op_appWillEnterForeground:)
                                                  name:UIApplicationWillEnterForegroundNotification
                                                object:nil];
+    OPDiagLog(@"OPAlbumsViewController viewDidLoad: end");
 }
 
 - (void)viewWillAppear:(BOOL)animated {
