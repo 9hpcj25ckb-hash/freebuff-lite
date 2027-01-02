@@ -42,11 +42,14 @@ def check_sources(c, root):
     viewer_all = (read_app("OPViewerController.m") + read_app("OPViewerController+Video.m")
                   + read_app("OPViewerCell.m"))
     util = read_app("OPUtil.m")
-    albums = read_app("OPAlbumsViewController.m") + read_app("OPAlbumsSupport.m")
+    albums = (read_app("OPAlbumsViewController.m") + read_app("OPAlbumsViewControllerPart2.inc")
+              + read_app("OPAlbumsSupport.m"))
     info = read_app("OPInfoViewController.m")
     sidebar_cell = read_app("OPSidebarView.m")
     root_vc = read_app("OPRootViewController.m")
-    sidebar = sidebar_cell + read_app("OPSidebarView.h") + root_vc
+    share = read_app("OPShareSupport.m")
+    sidebar = (sidebar_cell + read_app("OPSidebarView.h") + root_vc
+               + read_app("OPRootViewController+Sidebar.m") + read_app("OPRootViewController+Private.h"))
     delegate = read_app("OPAppDelegate.m")
     support = read_app("OPGridSupport.m")
 
@@ -98,7 +101,7 @@ def check_sources(c, root):
             "limited photo access picker is wired in grid and albums")
     c.check("OPDeleteAssets" in util and "OPSetFavorite" in util, "favorite and delete go through PhotoKit")
     c.check("fetchAssetCollectionsContainingAsset" in info, "info sheet reads album membership")
-    c.check("PHAssetResourceManager" in util and "requestDataForAssetResource" in util,
+    c.check("PHAssetResourceManager" in share and "requestDataForAssetResource" in share,
             "share streams video data to disk")
 
     # Photos-style UI: sidebar, grouping control, true black.
@@ -140,7 +143,7 @@ def check_sources(c, root):
 
     # Pitch black: no system background or grey panel colors anywhere in the app.
     ui_sources = {}
-    for path in sorted(app.glob("*.[hm]")):
+    for path in sorted(list(app.glob("*.[hm]")) + list(app.glob("*.inc"))):
         ui_sources[path.name] = path.read_text(encoding="utf-8")
     banned = ("systemBackgroundColor", "secondarySystemBackgroundColor", "tertiarySystemBackgroundColor",
               "systemGroupedBackgroundColor", "secondarySystemGroupedColor",
@@ -175,7 +178,8 @@ def check_sources(c, root):
     for key in ("platform-application", "com.apple.private.security.no-sandbox",
                 "com.apple.private.security.container-required",
                 "com.apple.private.security.storage.AppBundles",
-                "com.apple.private.security.storage.AppDataContainers"):
+                "com.apple.private.security.storage.AppDataContainers",
+                "application-identifier", "keychain-access-groups"):
         c.check(key in ent_text, "entitlements file has " + key)
 
     # License and credit.
@@ -188,6 +192,14 @@ def check_sources(c, root):
     c.check("MacStatusBarAndDock" in notice and "BesiktasliSeba" in notice and "GPL-3.0-or-later" in notice,
             "NOTICE credits MacStatusBarAndDock and states GPL-3.0-or-later")
 
-    for path in sorted(app.glob("*.[hm]")):
+    for path in sorted(list(app.glob("*.[hm]")) + list(app.glob("*.inc"))):
         text = path.read_text(encoding="utf-8")
         c.check("SPDX-License-Identifier: GPL-3.0-or-later" in text, "GPL header in " + path.name)
+    for folder, pattern in (("shared", "*.[hm]"), ("prefs", "*.inc"), ("tweak", "*.m")):
+        for path in sorted((root / folder).glob(pattern)):
+            text = path.read_text(encoding="utf-8")
+            c.check("SPDX-License-Identifier: GPL-3.0-or-later" in text,
+                    "GPL header in " + folder + "/" + path.name)
+    for rel in ("prefs/OrbisPhotosPrefs.m", "tests/test_core.c"):
+        text = (root / rel).read_text(encoding="utf-8")
+        c.check("SPDX-License-Identifier: GPL-3.0-or-later" in text, "GPL header in " + rel)

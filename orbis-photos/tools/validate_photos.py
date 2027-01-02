@@ -16,11 +16,21 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from validate_photos_sources import check_sources  # noqa: E402
+from validate_photos_v12 import check_v12_sources  # noqa: E402
+from validate_photos_v12_media import check_v12_media  # noqa: E402
+from validate_photos_aux import check_aux  # noqa: E402
 
 BUNDLE_ID = "com.nirab.orbisphotos"
 APP_NAME = "OrbisPhotos"
 DISPLAY_NAME = "Orbis Photos"
 APP_PREFIX = "var/jb/Applications/OrbisPhotos.app/"
+PREFS_BUNDLE_ID = "com.nirab.orbisphotos.prefs"
+TWEAK_ID = "com.nirab.orbisphotos.tweak"
+PREFS_PREFIX = "var/jb/Library/PreferenceBundles/OrbisPhotosPrefs.bundle/"
+LOADER_PLIST = "var/jb/Library/PreferenceLoader/Preferences/OrbisPhotos.plist"
+TWEAK_PREFIX = "var/jb/Library/MobileSubstrate/DynamicLibraries/"
+TWEAK_DYLIB = TWEAK_PREFIX + "OrbisPhotos.dylib"
+TWEAK_PLIST = TWEAK_PREFIX + "OrbisPhotos.plist"
 EXPECTED_ICONS = {
     "Icon-29.png": 29,
     "Icon-29@2x.png": 58,
@@ -153,7 +163,8 @@ def check_macho(c, exe_entry):
     for key in ("platform-application", "com.apple.private.security.no-sandbox",
                 "com.apple.private.security.container-required",
                 "com.apple.private.security.storage.AppBundles",
-                "com.apple.private.security.storage.AppDataContainers"):
+                "com.apple.private.security.storage.AppDataContainers",
+                "application-identifier", "keychain-access-groups"):
         c.check(data.find(key.encode("ascii")) >= 0, "embedded entitlement: " + key)
     return dylibs
 
@@ -237,14 +248,23 @@ def main():
             "postrm unregisters the bundle id and exits 0")
 
     # --- payload paths ---
+    exe_name = APP_NAME
+    allowed_app = {APP_PREFIX + "Info.plist", APP_PREFIX + exe_name}
+    allowed_app.update(APP_PREFIX + name for name in EXPECTED_ICONS)
+    allowed_prefs = {PREFS_PREFIX + "Info.plist", PREFS_PREFIX + "OrbisPhotosPrefs", PREFS_PREFIX + "icon.png"}
+    allowed_tweak = {TWEAK_DYLIB, TWEAK_PLIST}
+    allowed_files = allowed_app | allowed_prefs | allowed_tweak | {LOADER_PLIST}
+    allowed_roots = (APP_PREFIX, PREFS_PREFIX, LOADER_PLIST, TWEAK_DYLIB, TWEAK_PLIST)
     data_files = {}
     for name, entry in data_entries.items():
         if entry["type"] == "file":
             data_files[name] = entry
-            c.check(name.startswith(APP_PREFIX), "payload file under the app bundle: " + name)
+            allowed_path = any(name == root or (root.endswith("/") and name.startswith(root)) for root in allowed_roots)
+            c.check(allowed_path, "payload file under an allowed payload path: " + name)
+            c.check(name in allowed_files, "payload file is an expected file: " + name)
         elif entry["type"] == "dir":
-            parent_of_app = APP_PREFIX.startswith(name + "/")
-            c.check(parent_of_app, "payload directory is a parent of the app bundle: " + name)
+            parent_of_payload = any(path.startswith(name + "/") for path in allowed_files)
+            c.check(parent_of_payload, "payload directory is a parent of a payload file: " + name)
         else:
             c.check(False, "unexpected payload entry type: " + name)
     for bad in (".DS_Store", "__MACOSX", ".toolchain", ".ref", "build/"):
@@ -294,6 +314,13 @@ def main():
     c.check(isinstance(add_usage, str) and len(add_usage) > 10, "NSPhotoLibraryAddUsageDescription is set")
     c.check(info.get("PHPhotoLibraryPreventAutomaticLimitedAccessAlert") is True,
             "PHPhotoLibraryPreventAutomaticLimitedAccessAlert is true")
+    url_types = info.get("CFBundleURLTypes", [])
+    schemes = []
+    if isinstance(url_types, list):
+        for item in url_types:
+            if isinstance(item, dict) and isinstance(item.get("CFBundleURLSchemes"), list):
+                schemes.extend(item["CFBundleURLSchemes"])
+    c.check("orbisphotos" in schemes, "Info.plist registers the orbisphotos URL scheme")
     orientations = info.get("UISupportedInterfaceOrientations~ipad", [])
     for orientation in ORIENTATIONS:
         c.check(orientation in orientations, "iPad orientation " + orientation)
@@ -304,20 +331,27 @@ def main():
 
     # --- executable ---
     exe_name = info.get("CFBundleExecutable", APP_NAME)
+    embedded = data_files.get(APP_PREFIX + exe_name, {}).get("data", b"")
+    c.check(embedded.find(b"application-identifier") >= 0 and embedded.find(b"keychain-access-groups") >= 0,
+            "app signature embeds Keychain entitlements")
     dylibs = check_macho(c, data_files.get(APP_PREFIX + exe_name))
     print("  dylibs: %d system libraries" % len(dylibs))
     for lib in dylibs:
         print("    " + lib)
 
-    # --- bundle contents ---
-    allowed = {APP_PREFIX + "Info.plist", APP_PREFIX + exe_name}
-    allowed.update(APP_PREFIX + name for name in EXPECTED_ICONS)
+    # --- app bundle contents ---
     for name in data_files:
-        c.check(name in allowed, "unexpected file in the app bundle: " + name)
+        if name.startswith(APP_PREFIX):
+            c.check(name in allowed_app, "unexpected file in the app bundle: " + name)
+
+    # --- auxiliary payload (prefs bundle + tweak) ---
+    check_aux(c, data_files, version)
 
     # --- sources ---
     if root.is_dir() and (root / "app").is_dir():
         check_sources(c, root)
+        check_v12_sources(c, root)
+        check_v12_media(c, root)
     else:
         c.check(False, "source folder not found: %s" % root)
 
