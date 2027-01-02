@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Orbis Photos - sidebar hide/show, swipe gestures, settings presentation,
-// lock re-check on foreground and Favorites drop handling.
+// preference refresh on foreground and Favorites drop handling.
 
 #import "OPRootViewController+Private.h"
 #import "OPGridViewController.h"
@@ -79,14 +79,12 @@
         self.updatingSidebarPreference = NO;
     }
     [self op_updateToggleAccessibility];
-    if (!hidden) {
-        self.sidebar.hidden = NO;
-        [self.view setNeedsLayout];
-        [self.view layoutIfNeeded];
-    }
     if (animated) {
+        // Show the sidebar before the animation; it slides in with the grid.
+        // Hide it only after the slide-out finishes.
+        if (!hidden) self.sidebar.hidden = NO;
         __weak typeof(self) weakSelf = self;
-        [UIView animateWithDuration:0.24
+        [UIView animateWithDuration:0.26
                               delay:0.0
                             options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
                          animations:^{
@@ -97,7 +95,6 @@
             OPRootViewController *strongSelf = weakSelf;
             if (strongSelf) strongSelf.sidebar.hidden = strongSelf.sidebarHidden;
         }];
-        [self.view setNeedsLayout];
     } else {
         [self op_layoutForCurrentBounds];
         self.sidebar.hidden = self.sidebarHidden;
@@ -134,23 +131,15 @@
     if (hidden != self.sidebarHidden) [self op_setSidebarHidden:hidden animated:YES persist:NO];
 }
 
-- (void)op_appWillResignActive:(NSNotification *)note {
-    (void)note;
-    [[OPLockManager shared] noteAppDidEnterBackground];
-}
-
 - (void)op_appDidBecomeActive:(NSNotification *)note {
     (void)note;
-    [[OPLockManager shared] noteAppDidBecomeActive];
-    // Pick up sidebar changes made from the Settings app.
+    // Pick up values written by the Settings app or the prefs bundle, and
+    // sidebar changes made there. Hidden stays unlocked for this app session;
+    // there is no timed re-lock. A new app session asks for the secret again.
+    [OPPrefs reloadFromDisk];
     if (!self.updatingSidebarPreference) {
         BOOL hidden = [OPPrefs sidebarHidden];
         if (hidden != self.sidebarHidden) [self op_setSidebarHidden:hidden animated:NO persist:NO];
-    }
-    // Hidden album re-locks after the grace period when the app returns.
-    if (self.selectedTag == OPSidebarTagHidden && [[OPLockManager shared] requiresUnlock] &&
-        !self.presentedViewController) {
-        [self op_requestHiddenUnlockWithFallbackToLibrary:YES];
     }
 }
 

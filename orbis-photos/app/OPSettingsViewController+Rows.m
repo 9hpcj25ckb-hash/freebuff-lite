@@ -189,7 +189,7 @@
         }
         if (indexPath.row == 1) {
             return [self op_switchCellTitle:@"Letters & Numbers"
-                                        key:OPKeyLockPassAlnum
+                                        key:OPKeyPassAlnum
                                          on:alnum
                                     enabled:(!hasSecret && !pattern)];
         }
@@ -208,18 +208,9 @@
                                      tag:OPSegmentTagPatternGrid
                                  enabled:(!hasSecret && pattern)];
     }
-    if (indexPath.section == OPSettingsSectionTiming) {
-        NSInteger grace = [OPPrefs lockGraceSeconds];
-        NSArray<NSNumber *> *values = @[@15, @30, @60, @300];
-        NSInteger index = 2;
-        for (NSUInteger i = 0; i < values.count; i++) {
-            if (values[i].integerValue == grace) { index = (NSInteger)i; break; }
-        }
-        return [self op_segmentCellTitle:@"Ask Again After"
-                                   items:@[@"15 s", @"30 s", @"60 s", @"5 min"]
-                                 segment:index
-                                     tag:OPSegmentTagGrace
-                                 enabled:YES];
+    if (indexPath.section == OPSettingsSectionLockBehavior) {
+        // Info-only section: the explanation is in the section footer.
+        return [self op_baseCell];
     }
     if (indexPath.section == OPSettingsSectionThumbnails) {
         if (indexPath.row == 0) {
@@ -252,7 +243,7 @@
     }
     UITableViewCell *cell = [self op_baseCell];
     cell.textLabel.text = @"Version";
-    cell.detailTextLabel.text = @"1.2.0";
+    cell.detailTextLabel.text = @"1.2.1";
     return cell;
 }
 
