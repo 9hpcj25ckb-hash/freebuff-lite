@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Orbis Photos - Hidden album lock: Keychain-backed secret, attempt limits and
-// the once-per-session unlock grace period.
+// the session unlock state. There is no timed re-lock: an unlock lasts until
+// the app closes or the user chooses "Lock Again Now".
 //
 // Storage: a generic-password Keychain item (service com.nirab.orbisphotos.lock,
 // account "hidden-secret") holds a plist with a random 16-byte salt and the
@@ -149,7 +150,6 @@ static BOOL OPSaveRecord(NSString *account, NSString *secret, NSError **outError
 
 @implementation OPLockManager {
     BOOL _sessionUnlocked;
-    NSTimeInterval _backgroundedAt;
 }
 
 + (instancetype)shared {
@@ -214,7 +214,6 @@ static BOOL OPSaveRecord(NSString *account, NSString *secret, NSError **outError
     [OPPrefs setLockFailCount:0];
     [OPPrefs setLockBlockedUntil:0.0];
     _sessionUnlocked = YES;
-    _backgroundedAt = 0.0;
     if (outRecoveryCode) *outRecoveryCode = recovery;
     return YES;
 }
@@ -264,34 +263,22 @@ static BOOL OPSaveRecord(NSString *account, NSString *secret, NSError **outError
     [OPPrefs setLockFailCount:0];
     [OPPrefs setLockBlockedUntil:0.0];
     _sessionUnlocked = YES;
-    _backgroundedAt = 0.0;
     return YES;
 }
 
-#pragma mark - Session and grace period
+#pragma mark - Session state
 
 - (BOOL)requiresUnlock {
     if (![self isLockActive]) return NO;
-    if (_sessionUnlocked && _backgroundedAt <= 0.0) return NO;
-    return YES;
+    return !_sessionUnlocked;
 }
 
 - (void)noteUnlocked {
     _sessionUnlocked = YES;
-    _backgroundedAt = 0.0;
 }
 
-- (void)noteAppDidEnterBackground {
-    _backgroundedAt = [[NSDate date] timeIntervalSince1970];
-}
-
-- (void)noteAppDidBecomeActive {
-    if (_backgroundedAt <= 0.0) return;
-    NSTimeInterval away = [[NSDate date] timeIntervalSince1970] - _backgroundedAt;
-    _backgroundedAt = 0.0;
-    if (away > (NSTimeInterval)[OPPrefs lockGraceSeconds]) {
-        _sessionUnlocked = NO;
-    }
+- (void)lockNow {
+    _sessionUnlocked = NO;
 }
 
 - (NSTimeInterval)blockedRemainingSeconds {

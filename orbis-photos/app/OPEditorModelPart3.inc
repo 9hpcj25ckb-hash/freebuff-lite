@@ -90,9 +90,12 @@
 
 #pragma mark - Auto enhance
 
-- (void)autoEnhanceWithImage:(CIImage *)image {
+- (CGFloat)averageLuminanceOfImage:(CIImage *)image {
     CGFloat luminance = 0.5;
+    if (!image) return luminance;
     @try {
+        CIContext *context = OPEditorSharedContext();
+        if (!context) return luminance;
         CGRect extent = image.extent;
         CGFloat side = MAX(CGRectGetWidth(extent), CGRectGetHeight(extent));
         if (side > 1.0) {
@@ -102,15 +105,18 @@
                 @"inputExtent": [CIVector vectorWithCGRect:small.extent],
             });
             unsigned char pixel[4] = {128, 128, 128, 255};
-            [OPEditorSharedContext() render:average toBitmap:pixel rowBytes:4 bounds:CGRectMake(0.0, 0.0, 1.0, 1.0)
-                                       format:kCIFormatRGBA8 colorSpace:NULL];
+            [context render:average toBitmap:pixel rowBytes:4 bounds:CGRectMake(0.0, 0.0, 1.0, 1.0)
+                      format:kCIFormatRGBA8 colorSpace:NULL];
             luminance = (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / 255.0;
         }
     } @catch (NSException *exception) {
         (void)exception;
         luminance = 0.5;
     }
+    return luminance;
+}
 
+- (void)applyAutoEnhanceForLuminance:(CGFloat)luminance {
     [self resetAdjustments];
     CGFloat exposure = OPClamp((0.48 - luminance) / 0.32, -1.2, 1.4);
     self.exposure = round(exposure * 20.0) / 20.0;
@@ -123,6 +129,10 @@
     self.sharpness = 0.15;
     self.definition = 0.08;
     self.blackPoint = -0.02;
+}
+
+- (void)autoEnhanceWithImage:(CIImage *)image {
+    [self applyAutoEnhanceForLuminance:[self averageLuminanceOfImage:image]];
 }
 
 #pragma mark - Serialization

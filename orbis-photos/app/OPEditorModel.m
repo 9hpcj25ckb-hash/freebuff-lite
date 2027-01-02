@@ -4,9 +4,12 @@
 // All adjustments are real Core Image filters; a few are approximations of the
 // system Photos sliders (brilliance and definition combine filters) because the
 // system adjustment internals are private. Geometry is applied after color.
+//
+// Rendering uses a software (CPU) CIContext with an RGBA8 working format. It
+// avoids the Metal driver on background queues (which crashed on iPadOS 17 on
+// A10 iPads) and keeps intermediate memory small on the 2 GB iPad.
 
 #import "OPEditorModel.h"
-#import <Metal/Metal.h>
 #import <math.h>
 
 static inline CGFloat OPClamp(CGFloat value, CGFloat low, CGFloat high) {
@@ -17,11 +20,38 @@ CIContext *OPEditorSharedContext(void) {
     static CIContext *context;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-        if (device) context = [CIContext contextWithMTLDevice:device];
-        if (!context) context = [CIContext contextWithOptions:nil];
+        @try {
+            NSDictionary<CIContextOption, id> *options = @{
+                kCIContextUseSoftwareRenderer: @YES,
+                kCIContextCacheIntermediates: @NO,
+                kCIContextWorkingFormat: @(kCIFormatRGBA8),
+            };
+            context = [CIContext contextWithOptions:options];
+        } @catch (NSException *exception) {
+            (void)exception;
+            context = nil;
+        }
+        if (!context) {
+            @try {
+                context = [CIContext contextWithOptions:nil];
+            } @catch (NSException *exception) {
+                (void)exception;
+                context = nil;
+            }
+        }
     });
     return context;
+}
+
+dispatch_queue_t OPEditorRenderQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,
+                                                                            QOS_CLASS_USER_INITIATED, 0);
+        queue = dispatch_queue_create("com.nirab.orbisphotos.editor.render", attr);
+    });
+    return queue;
 }
 
 static CIImage *OPApplyFilter(CIImage *image, NSString *name, NSDictionary<NSString *, id> *parameters) {
