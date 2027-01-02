@@ -91,29 +91,8 @@
 #pragma mark - Auto enhance
 
 - (CGFloat)averageLuminanceOfImage:(CIImage *)image {
-    CGFloat luminance = 0.5;
-    if (!image) return luminance;
-    @try {
-        CIContext *context = OPEditorSharedContext();
-        if (!context) return luminance;
-        CGRect extent = image.extent;
-        CGFloat side = MAX(CGRectGetWidth(extent), CGRectGetHeight(extent));
-        if (side > 1.0) {
-            CGFloat scale = 64.0 / side;
-            CIImage *small = [image imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)];
-            CIImage *average = OPApplyFilter(small, @"CIAreaAverage", @{
-                @"inputExtent": [CIVector vectorWithCGRect:small.extent],
-            });
-            unsigned char pixel[4] = {128, 128, 128, 255};
-            [context render:average toBitmap:pixel rowBytes:4 bounds:CGRectMake(0.0, 0.0, 1.0, 1.0)
-                      format:kCIFormatRGBA8 colorSpace:NULL];
-            luminance = (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / 255.0;
-        }
-    } @catch (NSException *exception) {
-        (void)exception;
-        luminance = 0.5;
-    }
-    return luminance;
+    // CPU surface only (see OPEditorModel.m); falls back to 0.5 when unavailable.
+    return OPEditorAverageLuminance(image);
 }
 
 - (void)applyAutoEnhanceForLuminance:(CGFloat)luminance {

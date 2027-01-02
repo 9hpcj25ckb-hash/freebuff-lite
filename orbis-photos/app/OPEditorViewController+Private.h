@@ -8,6 +8,7 @@
 #import "OPPrefs.h"
 #import "OPDiag.h"
 #import <Photos/Photos.h>
+#import <ImageIO/ImageIO.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -28,6 +29,7 @@ typedef NS_ENUM(NSInteger, OPEditorMode) {
 @property (nonatomic, strong) OPEditModel *model;
 
 // Preview source (max 1600 px) and rendering state.
+@property (nonatomic, strong, nullable) UIImage *sourceUIImage;
 @property (nonatomic, strong, nullable) CIImage *sourcePreviewImage;
 @property (nonatomic, assign) NSInteger renderGeneration;
 @property (nonatomic, assign) BOOL renderInFlight;
@@ -78,7 +80,9 @@ typedef NS_ENUM(NSInteger, OPEditorMode) {
 @property (nonatomic, strong) UILabel *perspectiveVValueLabel;
 
 // Core (main file).
+- (void)op_buildEditorChrome;
 - (void)op_requestRender;
+- (void)op_loadPreview;
 - (void)op_applyPreviewImage:(UIImage *)image;
 - (void)op_updateCropOverlayFrame;
 - (void)op_modeChanged;
