@@ -4,7 +4,7 @@
 Two toolchains are supported:
   zig    local Linux build with the toolchain in orbis-photos/.toolchain
          (zig cc + ldid; used for local checks)
-  xcrun  macOS build with Xcode command line tools (xcrun clang + codesign;
+  xcrun  macOS build with Xcode command line tools (xcrun clang + ldid;
          used by .github/workflows/orbis-photos.yml for the release)
 
 The version comes from orbis-photos/VERSION (one source of truth).
@@ -26,6 +26,7 @@ SOURCES = [
     "main.m",
     "OPAppDelegate.m",
     "OPUtil.m",
+    "OPDiag.m",
     "OPStateView.m",
     "OPAssetCell.m",
     "OPGridSupport.m",
@@ -167,16 +168,22 @@ def main():
         os.chmod(icon, 0o644)
     os.chmod(app_dir / "Info.plist", 0o644)
 
-    # Sign the app. The release build uses Apple's codesign on the whole bundle;
-    # the local check build uses ldid on the executable.
+    # Sign the executable with ldid and the rootless SpringBoard entitlements.
+    # Both toolchains use the same path. No codesign _CodeSignature folder is
+    # created: working rootless apps on this device are ldid-signed.
+    entitlements = ROOT / "packaging" / "entitlements.plist"
+    if not entitlements.is_file():
+        raise SystemExit("Entitlements file not found: %s" % entitlements)
     if toolchain == "zig":
         ldid = ROOT / ".toolchain" / "ldid"
         if not ldid.exists():
             raise SystemExit("ldid not found in orbis-photos/.toolchain")
-        run([ldid, "-S", "-I" + BUNDLE_ID, app_binary])
     else:
-        run(["codesign", "-f", "-s", "-", "-i", BUNDLE_ID, app_dir])
-        run(["codesign", "--verify", "--verbose=2", app_dir])
+        found = shutil.which("ldid")
+        if not found:
+            raise SystemExit("ldid not found in PATH (install with: brew install ldid-procursus)")
+        ldid = found
+    run([ldid, "-S" + str(entitlements), "-I" + BUNDLE_ID, app_binary])
 
     # Stage the rootless payload: /var/jb/Applications/OrbisPhotos.app
     pkgroot = build_dir / "pkgroot"
