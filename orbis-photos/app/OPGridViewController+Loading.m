@@ -110,12 +110,18 @@
     for (UICollectionViewCell *cell in [self.collectionView visibleCells]) {
         if ([cell isKindOfClass:[OPAssetCell class]]) [(OPAssetCell *)cell cancelThumbnailRequest];
     }
+    // No forced synchronous layout pass here: the grid lays out on the next
+    // runloop turn, so a big library reload does not block the main thread.
     [self.collectionView reloadData];
-    [self.collectionView layoutIfNeeded];
     if (self.selectMode) [self op_selectionChanged];
     [self op_updateState];
     [self op_updateHeaderTitle];
-    [self op_prefetchAroundOffset:self.collectionView.contentOffset];
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        OPGridViewController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [strongSelf op_prefetchAroundOffset:strongSelf.collectionView.contentOffset];
+    });
 }
 
 - (void)op_scrollToTop {

@@ -1,19 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Orbis Photos - grid selection: tap handling, Select mode and toolbar actions.
+// Orbis Photos - grid selection: Select mode and toolbar actions. Taps arrive
+// through collectionView:didSelectItemAtIndexPath: (OPGridViewController+
+// DataSource.m), which calls op_activateIndexPath:.
 
 #import "OPGridViewController+Private.h"
 
 @implementation OPGridViewController (OPSelection)
 
 #pragma mark - Selection
-
-- (void)op_collectionTapped:(UITapGestureRecognizer *)recognizer {
-    if (recognizer.state != UIGestureRecognizerStateEnded) return;
-    CGPoint point = [recognizer locationInView:self.collectionView];
-    NSIndexPath *indexPath = [self.collectionView indexPathForItemAtPoint:point];
-    if (!indexPath) return;
-    [self op_activateIndexPath:indexPath];
-}
 
 - (void)op_activateIndexPath:(NSIndexPath *)indexPath {
     PHAsset *asset = [self op_assetAtIndexPath:indexPath];

@@ -84,6 +84,14 @@ referenceSizeForHeaderInSection:(NSInteger)section {
 
 #pragma mark - UICollectionViewDelegate
 
+// Native selection: open the viewer or toggle Select mode, then clear the
+// system selection so no highlight is left behind. A long press that turns into
+// a drag cancels the touch, so this is not called when a drag starts.
+- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    [collectionView deselectItemAtIndexPath:indexPath animated:NO];
+    [self op_activateIndexPath:indexPath];
+}
+
 - (void)collectionView:(UICollectionView *)collectionView
   didEndDisplayingCell:(UICollectionViewCell *)cell
     forItemAtIndexPath:(NSIndexPath *)indexPath {
