@@ -33,7 +33,7 @@ def check_v12_sources(c, root):
                 "tweak/OrbisPhotos.plist", "tools/build_photos.py", "tools/validate_photos.py",
                 "tools/validate_photos_sources.py", "tools/validate_photos_v12.py"):
         c.check((root / rel).is_file(), "v1.2 file present: " + rel)
-    c.check((root / "VERSION").read_text(encoding="utf-8").strip() == "1.2.0", "VERSION is 1.2.0")
+    c.check((root / "VERSION").read_text(encoding="utf-8").strip() == "1.2.1", "VERSION is 1.2.1")
 
     grid = "".join(read_app(name) for name in (
         "OPGridViewController.m", "OPGridViewController+Header.m", "OPGridViewController+Setup.m",
@@ -129,6 +129,7 @@ def check_v12_sources(c, root):
             and "OPPrefs setShareMaxDimension" in prefs_all and "OPPrefs setCacheMB" in prefs_all,
             "prefs page writes every option to the shared suite at once")
     c.check('os_log_create("com.nirab.orbisphotos"' in prefs_all, "prefs bundle logs with os_log")
+    c.check("addArrangedSubview:section" in prefs_all, "prefs page adds every built section to its content stack")
     c.check("orbisphotos://lock" in prefs_all, "prefs lock buttons open Orbis Photos for Keychain lock setup")
     c.check("BuffyAsk" in prefs_all and "hijackedBundleIDs" in prefs_all,
             "prefs page explains the BuffyAsk coexistence rule")
@@ -178,10 +179,21 @@ def check_v12_sources(c, root):
             and "OPLockPurposeUnlock" in lock_vc and "OPLockPurposeSet" in lock_vc
             and "OPLockPurposeVerify" in lock_vc,
             "lock screen supports passcode, alphanumeric, 3x3/4x4 pattern, shake and delays")
-    c.check("OPLockManager shared" in root_all and "requiresUnlock" in root_sidebar
-            and "OPLockViewController alloc" in root_all and "noteAppDidEnterBackground" in root_sidebar
-            and "noteAppDidBecomeActive" in root_sidebar and "lockGraceSeconds" in shared_all,
-            "Hidden album is gated by the lock and re-locks after the grace period")
+    c.check("OPLockManager shared" in root_all and "requiresUnlock" in root_all
+            and "OPLockViewController alloc" in root_all and "op_appDidBecomeActive" in root_sidebar
+            and "hiddenUnlockedThisSession" in root_all and "hiddenRelockPromptAnswered" in root_all
+            and "Lock Again Now" in root_all and "Keep Unlocked This Session" in root_all
+            and "lockNow" in lock_manager and "noteAppDidEnterBackground" not in lock_manager
+            and "lockGraceSeconds" not in lock_manager,
+            "Hidden album is gated by the lock; returning to Hidden in the same session asks once (lock now or keep unlocked until the app closes)")
+    c.check("Ask Again After" not in settings_all and "Unlock Timing" not in settings_all
+            and "Ask Again After" not in prefs_all and "Unlock Timing" not in prefs_all
+            and "Hidden Lock Behavior" in settings_all and "Hidden Lock Behavior" in prefs_all
+            and "OPKeyLockGraceSeconds" not in prefs_all and "OPPrefs lockGraceSeconds" not in prefs_all,
+            "timed re-lock setting is removed; settings explain the session choice")
+    c.check("maxSide" in lock_vc and "288.0" in lock_vc and "320.0" in lock_vc
+            and "0.125" in read_app("OPPatternView.m") and "0.11" in read_app("OPPatternView.m"),
+            "pattern pad and keypad are compact and centered")
     c.check("op_presentSetLockWithMode" in settings_all and "OPLockPurposeVerify" in settings_all
             and "clearLockWithError" in settings_all and "Save Your Recovery Code" in settings_all,
             "in-app settings can set, change and remove the lock and show the one-time recovery code")
