@@ -11,14 +11,18 @@ NS_ASSUME_NONNULL_BEGIN
 
 void OPRunOnMain(dispatch_block_t block);
 
+// Theme: true black backgrounds with legible text and hairline dividers.
+UIColor *OPHairlineColor(void);
+UIColor *OPMutedTextColor(void);
+
 // Photo library access (read/write). The completion block always runs on the main queue.
 BOOL OPIsAuthorizedStatus(PHAuthorizationStatus status);
 void OPRequestPhotoAccess(void (^completion)(BOOL allowed, BOOL limited));
 
-// Thumbnails: a shared caching manager for the grid and album rows only.
-// The full-screen viewer uses PHImageManager.defaultManager and never the grid cache.
-PHCachingImageManager *OPThumbnailManager(void);
+// Thumbnail options for the grid and album posters: opportunistic delivery
+// (a small fast placeholder first, then the sharp thumbnail) and fast resize.
 PHImageRequestOptions *OPGridImageOptions(void);
+// Viewer options: one high-quality screen-sized image per page.
 PHImageRequestOptions *OPViewerImageOptions(void);
 
 // Formatting.
@@ -26,8 +30,6 @@ NSString *OPFormatDuration(NSTimeInterval seconds);
 NSString *OPFormatDateMedium(NSDate * _Nullable date);
 NSString *OPFormatDateLong(NSDate * _Nullable date);
 NSDateFormatter *OPDateFormatterWithTemplate(NSString *format);
-NSString *OPDateSectionTitle(NSDate * _Nullable date, NSDate *now, NSCalendar *calendar,
-                             NSDateFormatter *sameYear, NSDateFormatter *otherYear);
 NSString *OPAssetTypeText(PHAsset *asset);
 NSString *OPAssetFilename(PHAsset *asset);
 NSString *OPAssetAccessibilityLabel(PHAsset *asset);

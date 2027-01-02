@@ -18,9 +18,10 @@
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (!self) return nil;
+    self.backgroundColor = [UIColor blackColor];
     _label = [[UILabel alloc] init];
-    _label.font = [UIFont systemFontOfSize:20.0 weight:UIFontWeightBold];
-    _label.textColor = [UIColor labelColor];
+    _label.font = [UIFont systemFontOfSize:22.0 weight:UIFontWeightBold];
+    _label.textColor = [UIColor whiteColor];
     _label.adjustsFontSizeToFitWidth = YES;
     _label.minimumScaleFactor = 0.7;
     [self addSubview:_label];
@@ -29,7 +30,7 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    self.label.frame = CGRectMake(8.0, self.bounds.size.height - 30.0, self.bounds.size.width - 16.0, 26.0);
+    self.label.frame = CGRectMake(12.0, self.bounds.size.height - 32.0, self.bounds.size.width - 24.0, 28.0);
 }
 
 - (void)prepareForReuse {
@@ -172,40 +173,60 @@ NSArray<PHAsset *> *OPFilterAssets(NSArray<PHAsset *> *assets, NSString *query) 
 
 #pragma mark - Date sections
 
-NSArray<OPDisplaySection *> *OPBuildDisplaySections(NSArray<PHAsset *> *flat, BOOL groupByDate) {
+static NSDateFormatter *OPFixedDateFormatter(NSString *format) {
+    NSDateFormatter *formatter = [NSDateFormatter new];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.dateFormat = format;
+    return formatter;
+}
+
+// "2026", "December 2026" or "30 Dec 2026", as in the Photos app.
+static NSString *OPGroupTitle(NSDate *date, OPGroupingMode mode, NSDateFormatter *dayFormatter,
+                              NSDateFormatter *monthFormatter, NSDateFormatter *yearFormatter) {
+    if (!date) return @"Unknown Date";
+    if (mode == OPGroupingModeYears) return [yearFormatter stringFromDate:date];
+    if (mode == OPGroupingModeMonths) return [monthFormatter stringFromDate:date];
+    return [dayFormatter stringFromDate:date];
+}
+
+static NSInteger OPGroupKey(NSDate *date, OPGroupingMode mode, NSCalendar *calendar) {
+    if (!date) return NSIntegerMin;
+    NSDateComponents *parts = [calendar components:(NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay)
+                                           fromDate:date];
+    if (mode == OPGroupingModeYears) return parts.year;
+    if (mode == OPGroupingModeMonths) return parts.year * 100 + parts.month;
+    return parts.year * 10000 + parts.month * 100 + parts.day;
+}
+
+NSArray<OPDisplaySection *> *OPBuildDisplaySections(NSArray<PHAsset *> *flat, OPGroupingMode mode) {
     NSMutableArray<OPDisplaySection *> *sections = [NSMutableArray array];
     if (flat.count == 0) return sections;
-    if (!groupByDate) {
+    if (mode == OPGroupingModeAll) {
         OPDisplaySection *section = [OPDisplaySection new];
         section.range = NSMakeRange(0, flat.count);
-        section.title = @"";
+        section.title = @"All Photos";
         section.showsHeader = NO;
         [sections addObject:section];
         return sections;
     }
 
     NSCalendar *calendar = [NSCalendar currentCalendar];
-    NSDate *now = [NSDate date];
-    NSDateFormatter *sameYear = OPDateFormatterWithTemplate(@"MMM d");
-    NSDateFormatter *otherYear = OPDateFormatterWithTemplate(@"MMM d, yyyy");
+    NSDateFormatter *dayFormatter = OPFixedDateFormatter(@"d MMM yyyy");
+    NSDateFormatter *monthFormatter = OPFixedDateFormatter(@"MMMM yyyy");
+    NSDateFormatter *yearFormatter = OPFixedDateFormatter(@"yyyy");
     NSUInteger start = 0;
-    NSInteger lastKey = 0;
+    NSInteger lastKey = NSIntegerMin;
     BOOL haveKey = NO;
     NSString *title = @"";
 
     for (NSUInteger i = 0; i < flat.count; i++) {
         NSDate *date = flat[i].creationDate;
-        NSInteger key = NSIntegerMin;
-        if (date) {
-            NSDateComponents *parts = [calendar components:(NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay)
-                                                   fromDate:date];
-            key = parts.year * 10000 + parts.month * 100 + parts.day;
-        }
+        NSInteger key = OPGroupKey(date, mode, calendar);
         if (!haveKey) {
             haveKey = YES;
             lastKey = key;
             start = 0;
-            title = OPDateSectionTitle(date, now, calendar, sameYear, otherYear);
+            title = OPGroupTitle(date, mode, dayFormatter, monthFormatter, yearFormatter);
         } else if (key != lastKey) {
             OPDisplaySection *section = [OPDisplaySection new];
             section.range = NSMakeRange(start, i - start);
@@ -214,7 +235,7 @@ NSArray<OPDisplaySection *> *OPBuildDisplaySections(NSArray<PHAsset *> *flat, BO
             [sections addObject:section];
             start = i;
             lastKey = key;
-            title = OPDateSectionTitle(date, now, calendar, sameYear, otherYear);
+            title = OPGroupTitle(date, mode, dayFormatter, monthFormatter, yearFormatter);
         }
     }
     OPDisplaySection *last = [OPDisplaySection new];
