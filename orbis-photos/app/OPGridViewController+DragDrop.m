@@ -25,25 +25,14 @@
     return OPDragItemsForAssets(@[asset]);
 }
 
-- (NSArray<UIDragItem *> *)collectionView:(UICollectionView *)collectionView
-               itemsForBeginningSession:(id<UIDragSession>)session
-                            atIndexPath:(NSIndexPath *)indexPath {
-    (void)collectionView;
-    (void)session;
-    NSArray<UIDragItem *> *items = [self op_dragItemsForIndexPath:indexPath];
-    OPDiagLog(@"grid drag: begin with %lu item(s)", (unsigned long)items.count);
-    return items;
-}
-
-- (NSArray<UIDragItem *> *)collectionView:(UICollectionView *)collectionView
-                itemsForAddingToSession:(id<UIDragSession>)session
-                         withTouchAtPoint:(CGPoint)point {
-    (void)collectionView;
-    NSIndexPath *indexPath = [self.collectionView indexPathForItemAtPoint:point];
-    if (!indexPath) return @[];
+// Adds the photos for an indexPath to an existing drag. In Select mode,
+// touching one selected photo adds every other selected photo that is not
+// already in the drag.
+- (NSArray<UIDragItem *> *)op_dragItemsForAddingToPath:(NSIndexPath *)indexPath
+                                              session:(id<UIDragSession>)session {
+    if (!indexPath || !session) return @[];
     PHAsset *asset = [self op_assetAtIndexPath:indexPath];
     if (!asset) return @[];
-    // In Select mode, adding one selected photo adds every other selected one.
     NSArray<PHAsset *> *candidates = @[asset];
     if (self.selectMode && [self.selectedIDs containsObject:asset.localIdentifier]) {
         candidates = [self op_selectedAssets];
@@ -57,6 +46,43 @@
         if (!already) [items addObjectsFromArray:OPDragItemsForAssets(@[candidate])];
     }
     return items;
+}
+
+// UICollectionViewDragDelegate. The SDK selectors are
+// collectionView:itemsForBeginningDragSession:atIndexPath: (required) and
+// collectionView:itemsForAddingToDragSession:atIndexPath:point: (optional).
+// v1.2.1 used the wrong selector names (the old "begin" / "adding" spellings),
+// so UIKit never found the required method and no drag session ever started.
+- (NSArray<UIDragItem *> *)collectionView:(UICollectionView *)collectionView
+               itemsForBeginningDragSession:(id<UIDragSession>)session
+                                atIndexPath:(NSIndexPath *)indexPath {
+    (void)collectionView;
+    (void)session;
+    NSArray<UIDragItem *> *items = [self op_dragItemsForIndexPath:indexPath];
+    OPDiagLog(@"grid drag: begin with %lu item(s)", (unsigned long)items.count);
+    return items ?: @[];
+}
+
+- (NSArray<UIDragItem *> *)collectionView:(UICollectionView *)collectionView
+                itemsForAddingToDragSession:(id<UIDragSession>)session
+                                atIndexPath:(NSIndexPath *)indexPath
+                                      point:(CGPoint)point {
+    (void)collectionView;
+    (void)point;
+    NSArray<UIDragItem *> *items = [self op_dragItemsForAddingToPath:indexPath session:session];
+    OPDiagLog(@"grid drag: add touch -> %lu item(s)", (unsigned long)items.count);
+    return items ?: @[];
+}
+
+- (void)collectionView:(UICollectionView *)collectionView dragSessionWillBegin:(id<UIDragSession>)session {
+    (void)collectionView;
+    OPDiagLog(@"grid drag: session willBegin with %lu item(s)", (unsigned long)session.items.count);
+}
+
+- (void)collectionView:(UICollectionView *)collectionView dragSessionDidEnd:(id<UIDragSession>)session {
+    (void)collectionView;
+    (void)session;
+    OPDiagLog(@"grid drag: didLift and session ended");
 }
 
 - (BOOL)collectionView:(UICollectionView *)collectionView
@@ -105,6 +131,7 @@
 
 - (void)dropInteraction:(UIDropInteraction *)interaction performDrop:(id<UIDropSession>)session {
     (void)interaction;
+    OPDiagLog(@"grid drop: performDrop with %lu item(s)", (unsigned long)session.items.count);
     if (![self op_gridAcceptsAssetDrops]) return;
     NSMutableArray<NSString *> *identifiers = [NSMutableArray array];
     for (UIDragItem *item in session.items) {
