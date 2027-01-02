@@ -115,7 +115,7 @@
         [OPSidebarItem itemWithTag:OPSidebarTagLivePhotos title:@"Live Photos" symbol:@"livephoto"],
         [OPSidebarItem itemWithTag:OPSidebarTagScreenshots title:@"Screenshots" symbol:@"camera.viewfinder"],
         [OPSidebarItem itemWithTag:OPSidebarTagSlomo title:@"Slo-mo" symbol:@"slowmo"],
-        [OPSidebarItem itemWithTag:OPSidebarTagTimelapse title:@"Time-lapse" symbol:"timelapse"],
+        [OPSidebarItem itemWithTag:OPSidebarTagTimelapse title:@"Time-lapse" symbol:@"timelapse"],
         [OPSidebarItem itemWithTag:OPSidebarTagPanoramas title:@"Panoramas" symbol:@"pano"],
     ] showsDividerBefore:YES];
 
