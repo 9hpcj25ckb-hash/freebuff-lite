@@ -8,6 +8,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface OPRootViewController : UIViewController
 
+- (void)op_openSettingsFocusLock:(BOOL)focusLock;
+
 @end
 
 NS_ASSUME_NONNULL_END

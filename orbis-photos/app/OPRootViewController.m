@@ -2,8 +2,8 @@
 // Orbis Photos - Photos tab root: pitch-black Finder-style sidebar on the
 // left, selected library view in the main content area on the right.
 //
-// The sidebar is always visible. It is 232 pt wide in portrait and 256 pt in
-// landscape, so the grid stays dense on both iPad orientations. Each row picks
+// The sidebar is 232 pt wide in portrait and 256 pt in landscape and can be
+// hidden with the top bar button or a swipe (state is remembered). Each row picks
 // a real PhotoKit view (Library, Places, Favorites, Recents, Hidden, media
 // types, shared albums). Views that PhotoKit does not offer show a short,
 // honest message instead of fake data.
@@ -13,15 +13,16 @@
 #import "OPGridViewController.h"
 #import "OPAlbumsViewController.h"
 #import "OPMessageViewController.h"
+#import "OPSettingsViewController.h"
+#import "OPLockManager.h"
+#import "OPLockViewController.h"
+#import "OPPrefs.h"
+#import "OPCore.h"
 #import "OPUtil.h"
 
-@interface OPRootViewController ()
-@property (nonatomic, strong) OPSidebarView *sidebar;
-@property (nonatomic, strong) UIView *divider;
-@property (nonatomic, strong) UIView *contentContainer;
-@property (nonatomic, strong) UINavigationController *contentNav;
-@property (nonatomic, assign) NSInteger selectedTag;
-@end
+#import "OPRootViewController+Private.h"
+
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
 
 @implementation OPRootViewController
 
@@ -55,24 +56,35 @@
     [self.contentContainer addSubview:self.contentNav.view];
     [self.contentNav didMoveToParentViewController:self];
 
+    self.sidebarHidden = [OPPrefs sidebarHidden];
+    [self op_setupSidebarToggle];
+    [self op_setupGestures];
+    [self op_setupSidebarActions];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(op_preferencesChanged:)
+                                                 name:OPPreferencesDidChangeNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(op_appWillResignActive:)
+                                                 name:UIApplicationWillResignActiveNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(op_appDidBecomeActive:)
+                                                 name:UIApplicationDidBecomeActiveNotification
+                                               object:nil];
+
     NSArray<OPSidebarSection *> *sections = [OPRootViewController op_sidebarSections];
     [self.sidebar setSections:sections selectedTag:OPSidebarTagLibrary];
     [self op_showItem:[OPRootViewController op_itemForTag:OPSidebarTagLibrary inSections:sections]];
 }
 
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    CGFloat width = self.view.bounds.size.width;
-    CGFloat height = self.view.bounds.size.height;
-    if (width <= 0.0 || height <= 0.0) return;
-    CGFloat sidebarWidth = (width > height) ? 256.0 : 232.0;
-    sidebarWidth = MIN(sidebarWidth, floor(width * 0.40));
-    CGFloat hair = 1.0 / MAX(1.0, self.traitCollection.displayScale);
-    self.sidebar.frame = CGRectMake(0.0, 0.0, sidebarWidth, height);
-    self.divider.frame = CGRectMake(sidebarWidth, 0.0, hair, height);
-    CGFloat contentX = sidebarWidth + hair;
-    self.contentContainer.frame = CGRectMake(contentX, 0.0, MAX(0.0, width - contentX), height);
-    self.contentNav.view.frame = self.contentContainer.bounds;
+    [self op_layoutForCurrentBounds];
 }
 
 #pragma mark - Sidebar model
@@ -103,7 +115,7 @@
         [OPSidebarItem itemWithTag:OPSidebarTagLivePhotos title:@"Live Photos" symbol:@"livephoto"],
         [OPSidebarItem itemWithTag:OPSidebarTagScreenshots title:@"Screenshots" symbol:@"camera.viewfinder"],
         [OPSidebarItem itemWithTag:OPSidebarTagSlomo title:@"Slo-mo" symbol:@"slowmo"],
-        [OPSidebarItem itemWithTag:OPSidebarTagTimelapse title:@"Time-lapse" symbol:@"timelapse"],
+        [OPSidebarItem itemWithTag:OPSidebarTagTimelapse title:@"Time-lapse" symbol:"timelapse"],
         [OPSidebarItem itemWithTag:OPSidebarTagPanoramas title:@"Panoramas" symbol:@"pano"],
     ] showsDividerBefore:YES];
 
@@ -131,8 +143,50 @@
         if (item.tag == OPSidebarTagSearch) [self op_focusSearch];
         return;
     }
+    if (item.tag == OPSidebarTagHidden && [[OPLockManager shared] requiresUnlock]) {
+        [self op_requestHiddenUnlockWithFallbackToLibrary:NO];
+        return;
+    }
     [self op_showItem:item];
     [self.sidebar selectTag:item.tag];
+}
+
+- (void)op_requestHiddenUnlockWithFallbackToLibrary:(BOOL)fallbackToLibrary {
+    if (self.presentedViewController) return;
+    OPLockViewController *lock = [[OPLockViewController alloc] initWithPurpose:OPLockPurposeUnlock
+                                                                          mode:[OPPrefs lockMode]];
+    __weak typeof(self) weakSelf = self;
+    lock.completion = ^(BOOL success, NSString *recoveryCode, BOOL lockCleared) {
+        (void)recoveryCode;
+        OPRootViewController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        NSArray<OPSidebarSection *> *sections = [OPRootViewController op_sidebarSections];
+        if (!success) {
+            NSInteger restoreTag = fallbackToLibrary ? OPSidebarTagLibrary : strongSelf.selectedTag;
+            [strongSelf.sidebar setSections:sections selectedTag:restoreTag];
+            if (fallbackToLibrary) {
+                OPSidebarItem *library = [OPRootViewController op_itemForTag:OPSidebarTagLibrary inSections:sections];
+                if (library) [strongSelf op_showItem:library];
+            }
+            return;
+        }
+        if (strongSelf.selectedTag == OPSidebarTagHidden) {
+            [strongSelf.sidebar setSections:sections selectedTag:OPSidebarTagHidden];
+        } else {
+            OPSidebarItem *hidden = [OPRootViewController op_itemForTag:OPSidebarTagHidden inSections:sections];
+            if (hidden) {
+                [strongSelf op_showItem:hidden];
+                [strongSelf.sidebar selectTag:hidden.tag];
+            }
+        }
+        if (lockCleared) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                OPPresentAlert(strongSelf, @"Lock Removed",
+                               @"Your recovery code removed the Hidden album lock. You can set a new passcode or pattern in Orbis Photos settings.");
+            });
+        }
+    };
+    [self presentViewController:lock animated:YES completion:nil];
 }
 
 - (void)op_showItem:(OPSidebarItem *)item {
@@ -141,6 +195,7 @@
     UIViewController *old = self.contentNav.topViewController;
     if ([old isKindOfClass:[OPGridViewController class]]) [(OPGridViewController *)old prepareForRemoval];
     UIViewController *controller = [self op_viewControllerForItem:item];
+    [self op_attachSidebarToggleToController:controller];
     self.contentNav.toolbarHidden = YES;
     [self.contentNav setViewControllers:@[controller] animated:NO];
 }
