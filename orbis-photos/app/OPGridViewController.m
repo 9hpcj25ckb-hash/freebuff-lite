@@ -1,24 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Orbis Photos - thumbnail grid (all photos or one album).
+// Orbis Photos - thumbnail grid (all photos, one album, or one sidebar view).
 //
 // Design rules taken from MacStatusBar&Dock's Finder (BesiktasliSeba, GPL-3.0):
-//  - cells are reused and only the visible window (plus half a screen) is
-//    decoded/prepared; scrolling past cancels the work;
+//  - cells are reused and only visible cells request thumbnails;
+//  - scrolling past cancels the request for the cell that went away;
 //  - thumbnails are requested at the cell's pixel size, never full size;
 //  - listing and filtering run off the main thread, UI updates on main.
 // See NOTICE for the full credit.
 //
-// This file holds the controller core: lifecycle, setup, access, the
-// thumbnail caching hookup, cell sizing and photo library changes. Loading
-// and the state view are in +Loading.m, selection in +Selection.m, search and
-// sort in +Query.m, the collection view data source/delegate in +DataSource.m,
-// support types in OPGridSupport.m and the cache window in OPThumbnailWindow.m.
+// This file holds the controller core: lifecycle, access, cell sizing and
+// photo library changes. Setup lives in +Setup.m, the big date header and the
+// Years/Months/Days/All Photos control in +Header.m, loading and the state
+// view in +Loading.m, selection in +Selection.m, search and sort in +Query.m,
+// the collection data source/delegate in +DataSource.m, support types in
+// OPGridSupport.m and the thumbnail cache in OPThumbnailCache.m.
 
 #import "OPGridViewController+Private.h"
 #import "OPDiag.h"
-
-static NSString * const kOPAssetCellID = @"OPAssetCell";
-static NSString * const kOPHeaderID = @"OPDateHeaderView";
 
 @interface OPGridViewController () <PHPhotoLibraryChangeObserver>
 @end
@@ -26,37 +24,50 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
 @implementation OPGridViewController
 
 - (instancetype)initWithTitle:(NSString *)title {
+    return [self initWithTitle:title initialMode:OPGroupingModeDays filter:OPGridFilterAll];
+}
+
+- (instancetype)initWithTitle:(NSString *)title
+                  initialMode:(OPGroupingMode)mode
+                       filter:(OPGridFilter)filter {
     self = [super initWithNibName:nil bundle:nil];
     if (!self) return nil;
-    _screenTitle = [title copy];
+    _screenTitle = [title copy] ?: @"Photos";
+    _initialViewMode = mode;
+    _viewMode = mode;
+    _gridFilter = filter;
+    _smartAlbumSubtype = 0;
     _sourceAssets = @[];
     _sortedAssets = @[];
     _flatAssets = @[];
     _sections = @[];
     _searchQuery = @"";
     _sortOldestFirst = NO;
-    _groupByDate = YES;
     _selectedIDs = [NSMutableOrderedSet orderedSet];
-    _thumbnailWindow = [OPThumbnailWindow new];
     return self;
 }
 
 - (instancetype)initWithAssetCollection:(PHAssetCollection *)collection title:(NSString *)title {
-    self = [self initWithTitle:title];
+    self = [self initWithTitle:title initialMode:OPGroupingModeDays filter:OPGridFilterAll];
     if (self) _assetCollection = collection;
+    return self;
+}
+
+- (instancetype)initWithSmartAlbumSubtype:(PHAssetCollectionSubtype)subtype title:(NSString *)title {
+    self = [self initWithTitle:title initialMode:OPGroupingModeDays filter:OPGridFilterAll];
+    if (self) _smartAlbumSubtype = (NSInteger)subtype;
     return self;
 }
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [[PHPhotoLibrary sharedPhotoLibrary] unregisterChangeObserver:self];
-    [self op_stopCaching];
 }
 
 - (void)didReceiveMemoryWarning {
     [super didReceiveMemoryWarning];
-    // Let go of prepared thumbnails first; data and visible cells stay.
-    [self op_stopCaching];
+    // Drop cached thumbnails first; visible cells keep their images.
+    [[OPThumbnailCache sharedCache] clear];
 }
 
 #pragma mark - Lifecycle
@@ -64,11 +75,12 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
 - (void)viewDidLoad {
     [super viewDidLoad];
     OPDiagLog(@"OPGridViewController viewDidLoad: start");
-    self.view.backgroundColor = [UIColor systemBackgroundColor];
+    self.view.backgroundColor = [UIColor blackColor];
     self.navigationItem.title = self.screenTitle;
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
 
     [self op_setupBanner];
+    [self op_setupHeader];
     [self op_setupCollectionView];
     [self op_setupStateView];
     [self op_setupNavItems];
@@ -92,21 +104,26 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
         self.pendingRefresh = NO;
         [self op_startFetch];
     }
-    [self op_updateCaching];
 }
 
-- (void)viewWillDisappear:(BOOL)animated {
-    [super viewWillDisappear:animated];
-    // Stop preparing thumbnails while covered (viewer or another screen).
-    [self op_stopCaching];
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (self.autoFocusSearch) {
+        self.autoFocusSearch = NO;
+        [self focusSearch];
+    }
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    CGFloat viewWidth = self.view.bounds.size.width;
+    self.dateTitleLabel.frame = CGRectMake(14.0, 4.0, MAX(0.0, viewWidth - 28.0), 38.0);
+    CGFloat controlWidth = MIN(360.0, MAX(0.0, viewWidth - 28.0));
+    self.viewModeControl.frame = CGRectMake(14.0, 46.0, controlWidth, 32.0);
+
     CGFloat width = self.collectionView.bounds.size.width;
     if (width <= 0.0 || fabs(width - self.lastLayoutWidth) <= 0.5) return;
     BOOL firstLayout = (self.lastLayoutWidth <= 0.0);
-    [self op_stopCaching];
     self.lastLayoutWidth = width;
     [self.flow invalidateLayout];
     if (!firstLayout && self.sections.count > 0) {
@@ -114,7 +131,7 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
         [self.collectionView reloadData];
     }
     [self.collectionView layoutIfNeeded];
-    [self op_updateCaching];
+    [self op_updateHeaderTitle];
 }
 
 - (void)op_appWillEnterForeground:(NSNotification *)note {
@@ -128,166 +145,25 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
     }
 }
 
-#pragma mark - Setup
+#pragma mark - Search focus
 
-- (void)op_setupCollectionView {
-    self.flow = [UICollectionViewFlowLayout new];
-    self.flow.minimumInteritemSpacing = 2.0;
-    self.flow.minimumLineSpacing = 2.0;
-    self.flow.sectionInset = UIEdgeInsetsMake(2.0, 0.0, 16.0, 0.0);
-
-    self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:self.flow];
-    self.collectionView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.collectionView.backgroundColor = [UIColor systemBackgroundColor];
-    // Data source and layout delegate methods live in OPGridViewController+DataSource.m.
-    self.collectionView.dataSource = (id<UICollectionViewDataSource>)self;
-    self.collectionView.delegate = (id<UICollectionViewDelegateFlowLayout>)self;
-    self.collectionView.alwaysBounceVertical = YES;
-    self.collectionView.showsVerticalScrollIndicator = YES;
-    self.collectionView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAutomatic;
-    [self.collectionView registerClass:[OPAssetCell class] forCellWithReuseIdentifier:kOPAssetCellID];
-    [self.collectionView registerClass:[OPDateHeaderView class]
-            forSupplementaryViewOfKind:UICollectionElementKindSectionHeader
-                   withReuseIdentifier:kOPHeaderID];
-    [self.view addSubview:self.collectionView];
-
-    // Selection and opening are handled by our own tap recognizer, so no
-    // UICollectionView selection state can drift after a reload or Select All.
-    self.collectionView.allowsSelection = NO;
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self
-                                                                          action:@selector(op_collectionTapped:)];
-    tap.cancelsTouchesInView = YES;
-    [self.collectionView addGestureRecognizer:tap];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [self.collectionView.topAnchor constraintEqualToAnchor:self.limitedBanner.bottomAnchor],
-        [self.collectionView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-    ]];
-}
-
-- (void)op_setupBanner {
-    self.limitedBanner = [UIView new];
-    self.limitedBanner.translatesAutoresizingMaskIntoConstraints = NO;
-    self.limitedBanner.backgroundColor = [UIColor secondarySystemBackgroundColor];
-    self.limitedBanner.clipsToBounds = YES;
-    self.limitedBanner.hidden = YES;
-    // Add the banner to the view before any constraint that links it to self.view.
-    [self.view addSubview:self.limitedBanner];
-
-    UILabel *label = [UILabel new];
-    label.text = @"Limited photo access";
-    label.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
-    label.textColor = [UIColor secondaryLabelColor];
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    [button setTitle:@"Manage" forState:UIControlStateNormal];
-    button.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
-    button.translatesAutoresizingMaskIntoConstraints = NO;
-    [button addTarget:self action:@selector(op_manageLimitedAccess) forControlEvents:UIControlEventTouchUpInside];
-    button.accessibilityHint = @"Choose which photos Orbis Photos can see";
-
-    [self.limitedBanner addSubview:label];
-    [self.limitedBanner addSubview:button];
-    [NSLayoutConstraint activateConstraints:@[
-        [label.leadingAnchor constraintEqualToAnchor:self.limitedBanner.leadingAnchor constant:14.0],
-        [label.centerYAnchor constraintEqualToAnchor:self.limitedBanner.centerYAnchor],
-        [button.trailingAnchor constraintEqualToAnchor:self.limitedBanner.trailingAnchor constant:-12.0],
-        [button.centerYAnchor constraintEqualToAnchor:self.limitedBanner.centerYAnchor],
-        [button.leadingAnchor constraintGreaterThanOrEqualToAnchor:label.trailingAnchor constant:8.0],
-        [self.limitedBanner.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.limitedBanner.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-    ]];
-    self.bannerHeight = [self.limitedBanner.heightAnchor constraintEqualToConstant:0.0];
-    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        self.bannerHeight,
-        [self.limitedBanner.topAnchor constraintEqualToAnchor:safe.topAnchor],
-    ]];
-}
-
-- (void)op_setupStateView {
-    self.stateView = [[OPStateView alloc] initWithFrame:CGRectZero];
-    self.stateView.translatesAutoresizingMaskIntoConstraints = NO;
+- (void)focusSearch {
     __weak typeof(self) weakSelf = self;
-    self.stateView.onButtonTap = ^{
-        __strong typeof(weakSelf) strongSelf = weakSelf;
+    OPRunOnMain(^{
+        OPGridViewController *strongSelf = weakSelf;
         if (!strongSelf) return;
-        if (strongSelf.needsAccess) {
-            NSURL *url = [NSURL URLWithString:UIApplicationOpenSettingsURLString];
-            if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-        } else if (strongSelf.limited) {
-            [strongSelf op_manageLimitedAccess];
-        }
-    };
-    [self.view addSubview:self.stateView];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.stateView.topAnchor constraintEqualToAnchor:self.collectionView.topAnchor],
-        [self.stateView.leadingAnchor constraintEqualToAnchor:self.collectionView.leadingAnchor],
-        [self.stateView.trailingAnchor constraintEqualToAnchor:self.collectionView.trailingAnchor],
-        [self.stateView.bottomAnchor constraintEqualToAnchor:self.collectionView.bottomAnchor],
-    ]];
+        strongSelf.searchController.active = YES;
+        [strongSelf.searchController.searchBar becomeFirstResponder];
+    });
 }
 
-- (void)op_setupNavItems {
-    self.selectItem = [[UIBarButtonItem alloc] initWithTitle:@"Select"
-                                                       style:UIBarButtonItemStylePlain
-                                                      target:self
-                                                      action:@selector(op_enterSelectMode)];
-    self.selectItem.accessibilityLabel = @"Select photos";
-    self.doneItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
-                                                                 target:self
-                                                                 action:@selector(op_exitSelectMode)];
-    self.selectAllItem = [[UIBarButtonItem alloc] initWithTitle:@"Select All"
-                                                          style:UIBarButtonItemStylePlain
-                                                         target:self
-                                                         action:@selector(op_toggleSelectAll)];
-    self.selectAllItem.enabled = NO;
-
-    UIImage *sortImage = [UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"];
-    if (sortImage) {
-        self.sortItem = [[UIBarButtonItem alloc] initWithImage:sortImage menu:[self op_sortMenu]];
-    } else {
-        self.sortItem = [[UIBarButtonItem alloc] initWithTitle:@"Sort" menu:[self op_sortMenu]];
+- (void)prepareForRemoval {
+    @try {
+        if (self.searchController.active) self.searchController.active = NO;
+        [self.searchController.searchBar resignFirstResponder];
+    } @catch (NSException *exception) {
+        (void)exception;
     }
-    self.sortItem.accessibilityLabel = @"Sort and group";
-
-    self.shareItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
-                                                                   target:self
-                                                                   action:@selector(op_shareSelected:)];
-    self.shareItem.accessibilityLabel = @"Share";
-    self.favoriteItem = [[UIBarButtonItem alloc] initWithTitle:@"Favorite"
-                                                         style:UIBarButtonItemStylePlain
-                                                        target:self
-                                                        action:@selector(op_favoriteSelected:)];
-    self.deleteItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemTrash
-                                                                    target:self
-                                                                    action:@selector(op_deleteSelected:)];
-    self.deleteItem.accessibilityLabel = @"Delete";
-
-    UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace
-                                                                          target:nil
-                                                                          action:nil];
-    self.toolbarItems = @[flex, self.shareItem, flex, self.favoriteItem, flex, self.deleteItem, flex];
-    [self op_updateNavItems];
-}
-
-- (void)op_setupSearch {
-    self.searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
-    // The UISearchResultsUpdating method lives in OPGridViewController+Query.m.
-    self.searchController.searchResultsUpdater = (id<UISearchResultsUpdating>)self;
-    self.searchController.obscuresBackgroundDuringPresentation = NO;
-    self.searchController.hidesNavigationBarDuringPresentation = NO;
-    UISearchBar *bar = self.searchController.searchBar;
-    bar.placeholder = @"Search year, month, or type";
-    bar.autocapitalizationType = UITextAutocapitalizationTypeNone;
-    bar.autocorrectionType = UITextAutocorrectionTypeNo;
-    bar.spellCheckingType = UITextSpellCheckingTypeNo;
-    self.navigationItem.searchController = self.searchController;
-    self.navigationItem.hidesSearchBarWhenScrolling = NO;
-    self.definesPresentationContext = YES;
 }
 
 #pragma mark - Access
@@ -348,7 +224,7 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
     }
 }
 
-#pragma mark - Collection helpers and caching
+#pragma mark - Collection helpers and sizing
 
 - (BOOL)op_flatIndexForIndexPath:(NSIndexPath *)indexPath outIndex:(NSUInteger *)outIndex {
     if (!indexPath || indexPath.section < 0 || (NSUInteger)indexPath.section >= self.sections.count) return NO;
@@ -367,38 +243,23 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
 }
 
 - (CGFloat)op_cellSide {
-    CGFloat width = self.lastLayoutWidth > 0.0 ? self.lastLayoutWidth : self.view.bounds.size.width;
-    if (width <= 0.0) width = 768.0; // iPad 9.7" portrait fallback before first layout
-    NSInteger columns = (NSInteger)floor(width / 170.0);
-    columns = MAX(2, MIN(8, columns));
+    CGFloat width = self.lastLayoutWidth > 0.0 ? self.lastLayoutWidth : self.collectionView.bounds.size.width;
+    if (width <= 0.0) width = self.view.bounds.size.width;
+    if (width <= 0.0) width = 535.0; // iPad portrait next to the sidebar, before first layout
     CGFloat spacing = self.flow.minimumInteritemSpacing;
-    CGFloat side = floor((width - spacing * (CGFloat)(columns - 1)) / (CGFloat)columns);
+    CGFloat inset = self.flow.sectionInset.left + self.flow.sectionInset.right;
+    // Dense Photos-style grid: cells about 125-131 pt wide on a 9.7" iPad.
+    NSInteger columns = (NSInteger)floor((width - inset + spacing) / 124.0);
+    columns = MAX(2, MIN(10, columns));
+    CGFloat side = floor((width - inset - spacing * (CGFloat)(columns - 1)) / (CGFloat)columns);
     return MAX(44.0, side);
 }
 
 - (CGSize)op_thumbnailTargetSize {
+    // Cell size in points times the screen scale: the exact pixel size of the cell.
     CGFloat scale = self.traitCollection.displayScale > 0.0 ? self.traitCollection.displayScale : 2.0;
     CGFloat pixels = ceil([self op_cellSide] * scale);
     return CGSizeMake(pixels, pixels);
-}
-
-- (void)op_stopCaching {
-    [self.thumbnailWindow stopWithFlatAssets:self.flatAssets];
-}
-
-- (void)op_updateCaching {
-    if (!self.allowed) return;
-    __weak typeof(self) weakSelf = self;
-    [self.thumbnailWindow updateWithCollectionView:self.collectionView
-                                        flatAssets:self.flatAssets
-                                 indexForIndexPath:^NSUInteger(NSIndexPath *indexPath) {
-        OPGridViewController *strongSelf = weakSelf;
-        if (!strongSelf) return NSNotFound;
-        NSUInteger index = NSNotFound;
-        if (![strongSelf op_flatIndexForIndexPath:indexPath outIndex:&index]) return NSNotFound;
-        return index;
-    }
-                              target:[self op_thumbnailTargetSize]];
 }
 
 #pragma mark - Photo library changes
@@ -423,7 +284,7 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
     (void)scrollView;
-    [self op_updateCaching];
+    [self op_updateHeaderTitle];
 }
 
 @end

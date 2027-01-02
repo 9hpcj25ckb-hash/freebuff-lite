@@ -3,8 +3,8 @@
 
 #import "OPGridViewController.h"
 #import "OPGridSupport.h"
-#import "OPThumbnailWindow.h"
 #import "OPAssetCell.h"
+#import "OPThumbnailCache.h"
 #import "OPStateView.h"
 #import "OPUtil.h"
 #import "OPViewerController.h"
@@ -16,6 +16,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, copy) NSString *screenTitle;
 @property (nonatomic, strong, nullable) PHAssetCollection *assetCollection;
+@property (nonatomic, assign) NSInteger smartAlbumSubtype;   // 0 = none
+@property (nonatomic, assign) OPGroupingMode initialViewMode;
+@property (nonatomic, assign) OPGridFilter gridFilter;
 
 // Data
 @property (nonatomic, strong, nullable) PHFetchResult<PHAsset *> *fetchResult;
@@ -38,6 +41,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) UICollectionViewFlowLayout *flow;
 @property (nonatomic, strong) OPStateView *stateView;
+@property (nonatomic, strong) UIView *headerView;
+@property (nonatomic, strong) UILabel *dateTitleLabel;
+@property (nonatomic, strong) UISegmentedControl *viewModeControl;
 @property (nonatomic, strong) UIView *limitedBanner;
 @property (nonatomic, strong) NSLayoutConstraint *bannerHeight;
 @property (nonatomic, strong) UISearchController *searchController;
@@ -51,21 +57,26 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Preferences
 @property (nonatomic, assign) BOOL sortOldestFirst;
-@property (nonatomic, assign) BOOL groupByDate;
+@property (nonatomic, assign) OPGroupingMode viewMode;
 
 // Selection
 @property (nonatomic, assign) BOOL selectMode;
 @property (nonatomic, strong) NSMutableOrderedSet<NSString *> *selectedIDs;
 
-// Layout / thumbnail cache window
+// Layout
 @property (nonatomic, assign) CGFloat lastLayoutWidth;
-@property (nonatomic, strong) OPThumbnailWindow *thumbnailWindow;
 
 @end
 
 // Methods implemented in OPGridViewController.m and used by its categories.
 @interface OPGridViewController (OPGridInternal)
 - (void)op_exitSelectMode;
+- (void)op_setupBanner;
+- (void)op_setupHeader;
+- (void)op_setupCollectionView;
+- (void)op_setupStateView;
+- (void)op_setupNavItems;
+- (void)op_setupSearch;
 - (void)op_applyDisplay;
 - (void)op_reload;
 - (void)op_scrollToTop;
@@ -77,10 +88,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (PHAsset *)op_assetAtIndexPath:(NSIndexPath *)indexPath;
 - (void)op_updateState;
 - (void)op_updateBanner;
+- (void)op_manageLimitedAccess;
+- (void)op_updateHeaderTitle;
+- (void)op_applyViewMode:(OPGroupingMode)mode;
+- (NSString *)op_defaultHeaderTitle;
 - (CGFloat)op_cellSide;
 - (CGSize)op_thumbnailTargetSize;
-- (void)op_stopCaching;
-- (void)op_updateCaching;
 
 // Implemented in OPGridViewController+Selection.m and used by the main file.
 - (void)op_updateNavItems;
