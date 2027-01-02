@@ -91,6 +91,9 @@
     info[@"view"] = section;
     info[@"rows"] = [NSMutableArray array];
     [_searchSections addObject:info];
+    // Add the finished section to the page stack (rows are added to it later
+    // by the row builders while _currentRowsStack points at this section).
+    [_contentStack addArrangedSubview:section];
     _currentSectionInfo = info;
     _currentRowsStack = rows;
     return section;
