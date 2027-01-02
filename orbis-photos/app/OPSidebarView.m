@@ -50,6 +50,7 @@
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, assign) BOOL dropHighlighted;
 @property (nonatomic, assign) BOOL selectedForSidebar;
+@property (nonatomic, assign) BOOL hovered;
 - (void)configureWithItem:(OPSidebarItem *)item selected:(BOOL)selected;
 @end
 
@@ -81,7 +82,19 @@
     _titleLabel.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     [self.contentView addSubview:_titleLabel];
+
+    UIHoverGestureRecognizer *hover = [[UIHoverGestureRecognizer alloc] initWithTarget:self
+                                                                               action:@selector(op_hoverChanged:)];
+    [self addGestureRecognizer:hover];
     return self;
+}
+
+- (void)op_hoverChanged:(UIHoverGestureRecognizer *)recognizer {
+    BOOL inside = (recognizer.state == UIGestureRecognizerStateBegan ||
+                   recognizer.state == UIGestureRecognizerStateChanged);
+    if (self.hovered == inside) return;
+    self.hovered = inside;
+    [self op_updateAppearanceForSelected:self.selectedForSidebar];
 }
 
 - (void)configureWithItem:(OPSidebarItem *)item selected:(BOOL)selected {
@@ -104,10 +117,12 @@
 }
 
 - (void)op_updateAppearanceForSelected:(BOOL)selected {
+    // macOS source list feel: a quiet translucent pill for the selected row,
+    // accent-colored icons, and a faint hover pill under the pointer.
     if (selected) {
         self.pillView.hidden = NO;
-        self.pillView.backgroundColor = [UIColor systemBlueColor];
-        self.iconView.tintColor = [UIColor whiteColor];
+        self.pillView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+        self.iconView.tintColor = [UIColor systemBlueColor];
         self.titleLabel.textColor = [UIColor whiteColor];
         self.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
     } else if (self.dropHighlighted) {
@@ -116,9 +131,15 @@
         self.iconView.tintColor = [UIColor whiteColor];
         self.titleLabel.textColor = [UIColor whiteColor];
         self.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
+    } else if (self.hovered) {
+        self.pillView.hidden = NO;
+        self.pillView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.06];
+        self.iconView.tintColor = [UIColor systemBlueColor];
+        self.titleLabel.textColor = [UIColor whiteColor];
+        self.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
     } else {
         self.pillView.hidden = YES;
-        self.pillView.backgroundColor = [UIColor systemBlueColor];
+        self.pillView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
         self.iconView.tintColor = [UIColor systemBlueColor];
         self.titleLabel.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
         self.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
@@ -163,7 +184,7 @@
     [self addSubview:_divider];
     _titleLabel = [[UILabel alloc] init];
     _titleLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
-    _titleLabel.textColor = [UIColor colorWithWhite:0.50 alpha:1.0];
+    _titleLabel.textColor = [UIColor colorWithWhite:0.48 alpha:1.0];
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     [self addSubview:_titleLabel];
     return self;
@@ -212,7 +233,7 @@
 
     _titleLabel = [[UILabel alloc] init];
     _titleLabel.text = @"Photos";
-    _titleLabel.font = [UIFont systemFontOfSize:24.0 weight:UIFontWeightBold];
+    _titleLabel.font = [UIFont systemFontOfSize:22.0 weight:UIFontWeightBold];
     _titleLabel.textColor = [UIColor whiteColor];
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     [self addSubview:_titleLabel];
@@ -229,12 +250,13 @@
     _settingsButton.accessibilityLabel = @"Orbis Photos settings";
     _settingsButton.frame = CGRectMake(0.0, 0.0, 40.0, 40.0);
     [_settingsButton addTarget:self action:@selector(op_settingsTapped) forControlEvents:UIControlEventTouchUpInside];
+    OPAddHoverLift(_settingsButton);
     [self addSubview:_settingsButton];
 
     _tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleGrouped];
     _tableView.backgroundColor = [UIColor blackColor];
     _tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
-    _tableView.rowHeight = 38.0;
+    _tableView.rowHeight = 36.0;
     _tableView.sectionHeaderTopPadding = 0.0;
     _tableView.showsVerticalScrollIndicator = YES;
     _tableView.indicatorStyle = UIScrollViewIndicatorStyleWhite;
