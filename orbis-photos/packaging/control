@@ -1,0 +1,10 @@
+Package: com.nirab.orbisphotos
+Name: Orbis Photos
+Version: @VERSION@
+Architecture: iphoneos-arm64
+Description: Lightweight Photos browser for iPad: thumbnail grid, albums, viewer with zoom, favorite, delete, share, info, and cheap date/type search.
+Maintainer: Nirab <nirab@users.noreply.github.com>
+Author: Nirab
+Section: Tweaks
+Depends: firmware (>= 15.0)
+Installed-Size: @INSTALLED_SIZE@

@@ -1,0 +1,56 @@
+name: Orbis Photos release
+
+# Manual only. This workflow does not run on push, so it never overlaps with
+# the iOS wrapper workflow (.github/workflows/ios.yml).
+# Pick the release tag in "Run workflow" (for example orbis-photos-v1.0).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create or update (for example orbis-photos-v1.0)"
+        required: true
+        default: "orbis-photos-v1.0"
+      title:
+        description: "Release title"
+        required: true
+        default: "Orbis Photos v1.0.0 - Lightweight Photos for iPad"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build Orbis Photos (xcrun clang + codesign)
+        run: |
+          set -euo pipefail
+          python3 orbis-photos/tools/build_photos.py --toolchain xcrun --clean
+
+      - name: Validate the package
+        run: |
+          set -euo pipefail
+          VERSION="$(cat orbis-photos/VERSION)"
+          python3 orbis-photos/tools/validate_photos.py "orbis-photos/dist/com.nirab.orbisphotos_${VERSION}_iphoneos-arm64.deb"
+
+      - name: Publish Orbis Photos release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          set -euo pipefail
+          VERSION="$(cat orbis-photos/VERSION)"
+          DEB="orbis-photos/dist/com.nirab.orbisphotos_${VERSION}_iphoneos-arm64.deb"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; updating its title, notes and asset."
+            gh release edit "$TAG" --title "$TITLE" --notes-file orbis-photos/RELEASE_NOTES.md
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TITLE" --notes-file orbis-photos/RELEASE_NOTES.md --latest=false
+          fi
+          gh release upload "$TAG" "$DEB" --clobber
+          gh release view "$TAG" --json url,targetCommitish,assets

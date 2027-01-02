@@ -1,0 +1,47 @@
+Orbis Photos
+Copyright (C) 2026-2027 Nirab
+
+Orbis Photos is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+Orbis Photos is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+this program. If not, see <https://www.gnu.org/licenses/>.
+The full license text is in orbis-photos/LICENSE.
+
+Third-party credit
+------------------
+Orbis Photos is a new, separate work. It is not MacStatusBar&Dock and contains
+no MacStatusBar&Dock code. Its low-memory patterns were written after reading
+the Finder and Calculator parts of:
+
+  MacStatusBar&Dock
+  https://github.com/BesiktasliSeba/MacStatusBarAndDock
+  Copyright (C) BesiktasliSeba and contributors
+  License: GNU General Public License v3.0
+
+What was learned from that project:
+  - the Finder lists files off the main thread and pushes only names to the UI;
+  - its Finder grid reuses cells, limits concurrent thumbnail work and cancels
+    work for rows that scroll off screen;
+  - its Finder keeps a small bounded thumbnail cache;
+  - its Calculator shows that a plain app bundle in the rootless layout can be
+    registered with uicache and launched from a Home Screen icon.
+
+Because Orbis Photos follows the design of that GPL-3.0 project, Orbis Photos
+is also licensed under GPL-3.0-or-later. This license applies to the
+orbis-photos/ folder. It does not change the license of any other part of this
+repository.
+
+Apple frameworks
+----------------
+Orbis Photos links only against Apple system frameworks that are part of
+iOS/iPadOS (UIKit, Foundation, Photos, PhotosUI, AVKit, AVFoundation,
+UniformTypeIdentifiers, CoreGraphics, QuartzCore, ImageIO, CoreLocation).
+No Apple sample code, SDK files or other third-party code are included in the
+package.

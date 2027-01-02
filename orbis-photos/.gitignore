@@ -1,0 +1,7 @@
+# Local build output and the local cross-compile toolchain.
+build/
+dist/
+.toolchain/
+__pycache__/
+*.pyc
+.DS_Store

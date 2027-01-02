@@ -1,0 +1,10 @@
+#!/bin/sh
+# Orbis Photos postrm: ask uicache to forget the app after removal.
+# Best effort only; a respring also clears the icon.
+UC=/var/jb/usr/bin/uicache
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    if [ -x "$UC" ]; then
+        "$UC" -u com.nirab.orbisphotos >/dev/null 2>&1 || true
+    fi
+fi
+exit 0

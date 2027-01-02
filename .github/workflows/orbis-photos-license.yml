@@ -1,0 +1,43 @@
+name: Orbis Photos license assembly
+
+# One-time helper: joins the two committed LICENSE parts into the full
+# GPL-3.0 text, checks it, removes the parts and this workflow, and pushes.
+# Manual only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Join and check LICENSE
+        run: |
+          set -euo pipefail
+          cat orbis-photos/LICENSE.part1 orbis-photos/LICENSE.part2 > orbis-photos/LICENSE
+          echo "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  orbis-photos/LICENSE" | sha256sum -c -
+          test "$(git hash-object orbis-photos/LICENSE)" = "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7"
+          test "$(wc -c < orbis-photos/LICENSE)" -eq 35149
+          rm orbis-photos/LICENSE.part1 orbis-photos/LICENSE.part2 .github/workflows/orbis-photos-license.yml
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add -A orbis-photos .github/workflows
+          git commit -F - <<'EOF'
+          Add the GPL-3.0 LICENSE for Orbis Photos [skip ci]
+
+          🤖 Generated with Freebuff
+          Co-Authored-By: Freebuff <noreply@freebuff.com>
+          EOF
+          git push origin HEAD:main

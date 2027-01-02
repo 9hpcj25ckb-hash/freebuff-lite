@@ -1,0 +1,7 @@
+#!/bin/sh
+# Orbis Photos postinst: register the app bundle with uicache so its icon
+# shows on the Home Screen. Rootless layout (/var/jb). Never fails install.
+if [ -x /var/jb/usr/bin/uicache ] && [ -d /var/jb/Applications/OrbisPhotos.app ]; then
+    /var/jb/usr/bin/uicache -p /var/jb/Applications/OrbisPhotos.app || true
+fi
+exit 0
