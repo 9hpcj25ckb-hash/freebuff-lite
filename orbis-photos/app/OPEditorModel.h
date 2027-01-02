@@ -26,10 +26,14 @@ typedef NS_ENUM(NSInteger, OPAdjustment) {
     OPAdjustmentCount
 };
 
-// Shared Core Image context. It uses the CPU (software) renderer so previews
-// and saves never touch the Metal driver from a background queue; on iPadOS 17
-// that combination can crash on A10 iPads. Falls back to the default context.
-CIContext *OPEditorSharedContext(void);
+// Shared Core Image context bound to a CPU (Quartz bitmap) surface. It is made
+// lazily on the editor's render queue, only when an edit needs a render; the
+// editor opens without touching Core Image. Returns nil when unavailable.
+CIContext * _Nullable OPEditorSharedContext(void);
+// Renders a CIImage into a UIImage on the CPU surface (maxSide, capped at 1024 px).
+UIImage * _Nullable OPEditorRenderImage(CIImage * _Nullable image, CGFloat maxSide);
+// Average luminance (0..1) of an image, used by Auto enhance.
+CGFloat OPEditorAverageLuminance(CIImage * _Nullable image);
 // Serial background queue for all editor Core Image work (previews, filter
 // thumbnails, luminance analysis).
 dispatch_queue_t OPEditorRenderQueue(void);

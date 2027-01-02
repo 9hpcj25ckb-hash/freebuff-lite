@@ -2,18 +2,18 @@ name: Orbis Photos release
 
 # Manual only. This workflow does not run on push, so it never overlaps with
 # the iOS wrapper workflow (.github/workflows/ios.yml).
-# Pick the release tag in "Run workflow" (for example orbis-photos-v1.2.1).
+# Pick the release tag in "Run workflow" (for example orbis-photos-v1.2.2).
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to create or update (for example orbis-photos-v1.2.1)"
+        description: "Release tag to create or update (for example orbis-photos-v1.2.2)"
         required: true
-        default: "orbis-photos-v1.2.1"
+        default: "orbis-photos-v1.2.2"
       title:
         description: "Release title"
         required: true
-        default: "Orbis Photos v1.2.1 - Edit crash, drag and drop, compact lock, session lock choice, speed, macOS feel"
+        default: "Orbis Photos v1.2.2 - Edit opens with plain photo and CPU Core Image on demand, per-cell drag long press"
 
 permissions:
   contents: write
