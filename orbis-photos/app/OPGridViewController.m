@@ -198,6 +198,9 @@
         if ([cell isKindOfClass:[OPAssetCell class]]) [(OPAssetCell *)cell cancelThumbnailRequest];
     }
     [self.flow invalidateLayout];
+    [self.collectionView reloadData];
+    [self.collectionView layoutIfNeeded];
+    [self op_updateHeaderTitle];
     [self.view setNeedsLayout];
     [self op_prefetchAroundOffset:self.collectionView.contentOffset];
 }

@@ -55,23 +55,17 @@
     _durationLabel = [self op_makeBadgeLabel];
     [self.contentView addSubview:_durationLabel];
 
+    // No layer shadows on cells: they cost an off-screen pass per photo while
+    // scrolling. A light border keeps the badge readable on any photo.
     _heartView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"heart.fill"]];
     _heartView.tintColor = [UIColor whiteColor];
     _heartView.contentMode = UIViewContentModeScaleAspectFit;
-    _heartView.layer.shadowColor = [UIColor blackColor].CGColor;
-    _heartView.layer.shadowOpacity = 0.7f;
-    _heartView.layer.shadowRadius = 2.0f;
-    _heartView.layer.shadowOffset = CGSizeMake(0.0f, 1.0f);
     [self.contentView addSubview:_heartView];
 
     _selectCircle = [UIView new];
     _selectCircle.layer.cornerRadius = 12.0;
-    _selectCircle.layer.borderWidth = 1.5;
-    _selectCircle.layer.borderColor = [UIColor whiteColor].CGColor;
-    _selectCircle.layer.shadowColor = [UIColor blackColor].CGColor;
-    _selectCircle.layer.shadowOpacity = 0.55f;
-    _selectCircle.layer.shadowRadius = 2.0f;
-    _selectCircle.layer.shadowOffset = CGSizeMake(0.0f, 1.0f);
+    _selectCircle.layer.borderWidth = 1.2;
+    _selectCircle.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.9].CGColor;
     _selectCircle.userInteractionEnabled = NO;
     [self.contentView addSubview:_selectCircle];
 
@@ -101,6 +95,16 @@
     label.layer.cornerRadius = 4.0;
     label.layer.masksToBounds = YES;
     return label;
+}
+
+// The cell draws its own Select mode badge. UIKit's selected/highlighted
+// states are ignored so a tap never dims a thumbnail before the viewer opens.
+- (void)setSelected:(BOOL)selected {
+    (void)selected;
+}
+
+- (void)setHighlighted:(BOOL)highlighted {
+    (void)highlighted;
 }
 
 - (void)dealloc {
@@ -187,12 +191,12 @@
     if (self.selectedForAction) {
         self.selectCircle.backgroundColor = [UIColor systemBlueColor];
         self.selectCircle.layer.borderColor = [UIColor whiteColor].CGColor;
-        self.selectCircle.layer.borderWidth = 2.0;
+        self.selectCircle.layer.borderWidth = 1.5;
         self.checkView.hidden = NO;
     } else {
-        self.selectCircle.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.22];
-        self.selectCircle.layer.borderColor = [UIColor whiteColor].CGColor;
-        self.selectCircle.layer.borderWidth = 1.5;
+        self.selectCircle.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.18];
+        self.selectCircle.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.85].CGColor;
+        self.selectCircle.layer.borderWidth = 1.2;
         self.checkView.hidden = YES;
     }
 }
