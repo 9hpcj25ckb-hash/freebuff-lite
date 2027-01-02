@@ -33,6 +33,12 @@ What was learned from that project:
   - its Calculator shows that a plain app bundle in the rootless layout can be
     registered with uicache and launched from a Home Screen icon.
 
+The v1.2 Settings app page follows the preference-bundle layout of BuffyAsk in
+this repository (true-black PSListController page, own scroll/stack, buffyasktweak
+prefs compatibility keys), and the SpringBoard override uses the same
+refuse-open-request technique as BuffyAsk's open guard. BuffyAsk is part of
+this repository and is licensed GPL-3.0-or-later.
+
 Because Orbis Photos follows the design of that GPL-3.0 project, Orbis Photos
 is also licensed under GPL-3.0-or-later. This license applies to the
 orbis-photos/ folder. It does not change the license of any other part of this
@@ -42,6 +48,7 @@ Apple frameworks
 ----------------
 Orbis Photos links only against Apple system frameworks that are part of
 iOS/iPadOS (UIKit, Foundation, Photos, PhotosUI, AVKit, AVFoundation,
-UniformTypeIdentifiers, CoreGraphics, QuartzCore, ImageIO, CoreLocation).
+UniformTypeIdentifiers, CoreGraphics, QuartzCore, ImageIO, CoreLocation,
+CoreImage, Metal, Security).
 No Apple sample code, SDK files or other third-party code are included in the
 package.
