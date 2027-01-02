@@ -2,6 +2,7 @@
 // Orbis Photos - Finder-style pitch-black sidebar (Photos source list).
 
 #import <UIKit/UIKit.h>
+#import <Photos/Photos.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -46,6 +47,12 @@ typedef NS_ENUM(NSInteger, OPSidebarTag) {
 
 // Called when the user taps a row (also called for a tap on the current row).
 @property (nonatomic, copy, nullable) void (^onSelect)(OPSidebarItem *item);
+// Called when the gear button next to the "Photos" title is tapped.
+@property (nonatomic, copy, nullable) void (^onSettings)(void);
+
+// Drag-and-drop onto sidebar rows (asset ids in each drag item's localObject).
+@property (nonatomic, copy, nullable) BOOL (^canDropOnItem)(OPSidebarItem *item);
+@property (nonatomic, copy, nullable) void (^onDropAssets)(NSArray<PHAsset *> *assets, OPSidebarItem *item);
 
 - (void)setSections:(NSArray<OPSidebarSection *> *)sections selectedTag:(NSInteger)tag;
 - (void)selectTag:(NSInteger)tag;

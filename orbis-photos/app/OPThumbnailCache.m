@@ -3,11 +3,17 @@
 //
 // The grid and album rows share one NSCache. A cache key is the asset
 // localIdentifier plus the requested pixel size, so a rotated layout or a
-// different grid density asks for its own sharp thumbnail. The cache is small
-// (about 48 MB, 500 entries) and is emptied on memory warnings.
+// different grid density asks for its own sharp thumbnail. The cache size is
+// chosen in Settings (default 48 MB, 500 entries) and is emptied on memory
+// warnings. Prefetching loads the next screenful at cell size with a small
+// concurrency cap so it never starves the visible cells.
 
 #import "OPThumbnailCache.h"
+#import "OPPrefs.h"
 #import "OPUtil.h"
+
+static const NSUInteger kOPPrefetchConcurrency = 4;
+static const NSUInteger kOPPrefetchBatchLimit = 48;
 
 static CGSize OPNormalizedPixelSize(CGSize size) {
     CGFloat width = ceil(size.width);
@@ -19,6 +25,13 @@ static CGSize OPNormalizedPixelSize(CGSize size) {
 
 @interface OPThumbnailCache ()
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *cache;
+// Prefetch state, only touched on the main queue.
+@property (nonatomic, strong) NSMutableArray<PHAsset *> *prefetchQueue;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *prefetchActive;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSNumber *> *prefetchRequestIDs;
+@property (nonatomic, assign) NSUInteger nextPrefetchToken;
+@property (nonatomic, assign) NSUInteger prefetchGeneration;
+@property (nonatomic, assign) CGSize prefetchPixelSize;
 @end
 
 @implementation OPThumbnailCache
@@ -36,12 +49,19 @@ static CGSize OPNormalizedPixelSize(CGSize size) {
     _cache = [NSCache new];
     _cache.name = @"OrbisPhotos.Thumbnails";
     _cache.countLimit = 500;
-    // About 48 MB of decoded thumbnails on a 2 GB device. NSCache also evicts
-    // objects by itself when memory is tight.
-    _cache.totalCostLimit = 48 * 1024 * 1024;
+    _prefetchQueue = [NSMutableArray array];
+    _prefetchActive = [NSMutableSet set];
+    _prefetchRequestIDs = [NSMutableDictionary dictionary];
+    _nextPrefetchToken = 1;
+    _prefetchGeneration = 0;
+    [self applyCacheLimitFromPrefs];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(op_memoryWarning:)
                                                  name:UIApplicationDidReceiveMemoryWarningNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(op_preferencesChanged:)
+                                                 name:OPPreferencesDidChangeNotification
                                                object:nil];
     return self;
 }
@@ -55,8 +75,26 @@ static CGSize OPNormalizedPixelSize(CGSize size) {
     [self clear];
 }
 
+- (void)op_preferencesChanged:(NSNotification *)note {
+    (void)note;
+    OPRunOnMain(^{ [self applyCacheLimitFromPrefs]; });
+}
+
+- (void)applyCacheLimitFromPrefs {
+    NSInteger megabytes = [OPPrefs cacheMB];
+    if (megabytes < 16) megabytes = 16;
+    if (megabytes > 128) megabytes = 128;
+    self.cache.totalCostLimit = (NSUInteger)megabytes * 1024u * 1024u;
+}
+
 - (void)clear {
     [self.cache removeAllObjects];
+    if ([NSThread isMainThread]) {
+        [self cancelPrefetch];
+    } else {
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf cancelPrefetch]; });
+    }
 }
 
 - (NSString *)op_keyForIdentifier:(NSString *)identifier pixelSize:(CGSize)pixelSize {
@@ -110,6 +148,107 @@ static CGSize OPNormalizedPixelSize(CGSize size) {
 - (void)cancelRequest:(PHImageRequestID)requestID {
     if (requestID == PHInvalidImageRequestID) return;
     [[PHImageManager defaultManager] cancelImageRequest:requestID];
+}
+
+#pragma mark - Prefetch
+
+- (void)prefetchAssets:(NSArray<PHAsset *> *)assets pixelSize:(CGSize)pixelSize {
+    if (![NSThread isMainThread]) {
+        NSArray<PHAsset *> *copy = [assets copy];
+        CGSize size = pixelSize;
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf prefetchAssets:copy pixelSize:size]; });
+        return;
+    }
+    [self cancelPrefetch];
+    CGSize size = OPNormalizedPixelSize(pixelSize);
+    self.prefetchPixelSize = size;
+    for (PHAsset *asset in assets) {
+        if (self.prefetchQueue.count >= kOPPrefetchBatchLimit) break;
+        NSString *identifier = asset.localIdentifier;
+        if (identifier.length == 0) continue;
+        if ([self.cache objectForKey:[self op_keyForIdentifier:identifier pixelSize:size]]) continue;
+        [self.prefetchQueue addObject:asset];
+    }
+    [self op_pumpPrefetch];
+}
+
+- (void)op_pumpPrefetch {
+    while (self.prefetchActive.count < kOPPrefetchConcurrency && self.prefetchQueue.count > 0) {
+        PHAsset *asset = self.prefetchQueue.firstObject;
+        [self.prefetchQueue removeObjectAtIndex:0];
+        CGSize size = self.prefetchPixelSize;
+        NSString *identifier = asset.localIdentifier;
+        NSUInteger generation = self.prefetchGeneration;
+        NSNumber *token = @(self.nextPrefetchToken++);
+        [self.prefetchActive addObject:token];
+        __weak typeof(self) weakSelf = self;
+        PHImageRequestID requestID =
+            [[PHImageManager defaultManager] requestImageForAsset:asset
+                                                        targetSize:size
+                                                       contentMode:PHImageContentModeAspectFill
+                                                           options:OPGridImageOptions()
+                                                     resultHandler:^(UIImage * _Nullable image, NSDictionary * _Nullable info) {
+            BOOL cancelled = [info[PHImageCancelledKey] boolValue];
+            BOOL degraded = [info[PHImageResultIsDegradedKey] boolValue];
+            if (!cancelled && degraded && image) return;
+            UIImage *finalImage = cancelled ? nil : image;
+            OPRunOnMain(^{
+                [weakSelf op_prefetchFinishedToken:token
+                                             image:finalImage
+                                        identifier:identifier
+                                              size:size
+                                        generation:generation];
+            });
+        }];
+        BOOL stillActive = [self.prefetchActive containsObject:token];
+        if (stillActive) {
+            self.prefetchRequestIDs[token] = @(requestID);
+        } else {
+            // The handler already ran (for example a synchronous cache hit) and
+            // cleaned up; keep the finished request id out of the cancel table.
+            [self.prefetchRequestIDs removeObjectForKey:token];
+        }
+    }
+}
+
+- (void)op_prefetchFinishedToken:(NSNumber *)token
+                           image:(nullable UIImage *)image
+                      identifier:(NSString *)identifier
+                            size:(CGSize)size
+                      generation:(NSUInteger)generation {
+    if (![NSThread isMainThread]) {
+        OPRunOnMain(^{
+            [self op_prefetchFinishedToken:token image:image identifier:identifier size:size generation:generation];
+        });
+        return;
+    }
+    BOOL wasActive = [self.prefetchActive containsObject:token];
+    [self.prefetchActive removeObject:token];
+    [self.prefetchRequestIDs removeObjectForKey:token];
+    if (wasActive && image && generation == self.prefetchGeneration && identifier.length > 0) {
+        [self setImage:image forAssetIdentifier:identifier pixelSize:size];
+    }
+    [self op_pumpPrefetch];
+}
+
+- (void)cancelPrefetch {
+    if (![NSThread isMainThread]) {
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf cancelPrefetch]; });
+        return;
+    }
+    self.prefetchGeneration++;
+    [self.prefetchQueue removeAllObjects];
+    NSArray<NSNumber *> *requestIDs = self.prefetchRequestIDs.allValues;
+    [self.prefetchRequestIDs removeAllObjects];
+    [self.prefetchActive removeAllObjects];
+    for (NSNumber *requestID in requestIDs) {
+        PHImageRequestID identifier = (PHImageRequestID)requestID.unsignedLongLongValue;
+        if (identifier != PHInvalidImageRequestID) {
+            [[PHImageManager defaultManager] cancelImageRequest:identifier];
+        }
+    }
 }
 
 @end

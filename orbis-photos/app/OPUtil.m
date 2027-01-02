@@ -3,6 +3,7 @@
 
 #import "OPUtil.h"
 #import "OPDiag.h"
+#import "OPPrefs.h"
 #import <PhotosUI/PhotosUI.h>
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -59,10 +60,23 @@ void OPRequestPhotoAccess(void (^completion)(BOOL allowed, BOOL limited)) {
 
 PHImageRequestOptions *OPGridImageOptions(void) {
     PHImageRequestOptions *options = [PHImageRequestOptions new];
-    // Opportunistic: PhotoKit first sends a small fast thumbnail, then the
-    // sharp one at the requested pixel size. Fast resize keeps it quick.
-    options.deliveryMode = PHImageRequestOptionsDeliveryModeOpportunistic;
-    options.resizeMode = PHImageRequestOptionsResizeModeFast;
+    // Quality preference (Settings > Orbis Photos > Thumbnails):
+    //   0 Fast     = Opportunistic + Fast (v1.1 default, lightest)
+    //   1 Balanced = Opportunistic + Exact (sharp edges, quick first paint)
+    //   2 Sharp    = HighQualityFormat + Exact (sharpest, slowest)
+    NSInteger quality = [OPPrefs thumbQuality];
+    if (quality >= 2) {
+        options.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;
+        options.resizeMode = PHImageRequestOptionsResizeModeExact;
+    } else if (quality == 1) {
+        options.deliveryMode = PHImageRequestOptionsDeliveryModeOpportunistic;
+        options.resizeMode = PHImageRequestOptionsResizeModeExact;
+    } else {
+        // Opportunistic: PhotoKit first sends a small fast thumbnail, then the
+        // sharp one at the requested pixel size. Fast resize keeps it quick.
+        options.deliveryMode = PHImageRequestOptionsDeliveryModeOpportunistic;
+        options.resizeMode = PHImageRequestOptionsResizeModeFast;
+    }
     options.version = PHImageRequestOptionsVersionCurrent;
     // iCloud Photos may fetch the thumbnail; PhotoKit still returns only the requested size.
     options.networkAccessAllowed = YES;
@@ -211,244 +225,3 @@ void OPPresentAlert(UIViewController *presenter, NSString *title, NSString *mess
     [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
     [presenter presentViewController:alert animated:YES completion:nil];
 }
-
-#pragma mark - Sharing
-
-static NSString *OPShareRootDirectory(void) {
-    return [NSTemporaryDirectory() stringByAppendingPathComponent:@"OrbisShare"];
-}
-
-void OPCleanupShareTmp(void) {
-    NSFileManager *fm = [NSFileManager defaultManager];
-    [fm removeItemAtPath:OPShareRootDirectory() error:nil];
-}
-
-static NSString *OPExtensionForUTI(NSString *uti, NSString *fallback) {
-    if (uti.length) {
-        UTType *type = [UTType typeWithIdentifier:uti];
-        if (type.preferredFilenameExtension.length) return type.preferredFilenameExtension;
-    }
-    return fallback;
-}
-
-static NSString *OPSafeFileBaseName(NSString *originalName, NSString *fallback) {
-    NSString *base = [originalName.lastPathComponent stringByDeletingPathExtension];
-    if (!base.length) base = fallback;
-    NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:@"/\\:\n\r\t"];
-    base = [[base componentsSeparatedByCharactersInSet:bad] componentsJoinedByString:@"_"];
-    if (!base.length) base = fallback;
-    return base;
-}
-
-static NSError *OPShareError(NSString *message) {
-    return [NSError errorWithDomain:@"com.nirab.orbisphotos.share"
-                               code:1
-                           userInfo:@{NSLocalizedDescriptionKey: message}];
-}
-
-// Writes the current version of an image to a temporary file. One image is in
-// memory at a time, and only after the user asks to share it.
-static NSURL *OPExportImage(PHAsset *asset, NSString *directory, NSError **outError) {
-    PHImageRequestOptions *options = [PHImageRequestOptions new];
-    options.version = PHImageRequestOptionsVersionCurrent;
-    options.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;
-    options.resizeMode = PHImageRequestOptionsResizeModeNone;
-    options.networkAccessAllowed = YES;
-
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    __block NSData *imageData = nil;
-    __block NSString *dataUTI = nil;
-    __block NSError *requestError = nil;
-    __block BOOL finished = NO;
-    [[PHImageManager defaultManager] requestImageDataAndOrientationForAsset:asset
-                                                                     options:options
-                                                               resultHandler:^(NSData *data, NSString *uti,
-                                                                               CGImagePropertyOrientation orientation,
-                                                                               NSDictionary *info) {
-        (void)orientation;
-        // HighQualityFormat delivers one result; ignore any stray progressive callback.
-        if (finished) return;
-        finished = YES;
-        imageData = data;
-        dataUTI = uti;
-        requestError = info[PHImageErrorKey];
-        dispatch_semaphore_signal(semaphore);
-    }];
-    dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
-
-    if (imageData.length == 0) {
-        if (outError) {
-            *outError = requestError ?: OPShareError(@"The photo data is not available right now.");
-        }
-        return nil;
-    }
-
-    NSString *originalName = [PHAssetResource assetResourcesForAsset:asset].firstObject.originalFilename;
-    NSString *extension = OPExtensionForUTI(dataUTI, @"jpg");
-    NSString *name = [OPSafeFileBaseName(originalName, asset.localIdentifier) stringByAppendingPathExtension:extension];
-    NSString *path = [directory stringByAppendingPathComponent:name];
-    NSError *writeError = nil;
-    if (![imageData writeToFile:path options:NSDataWritingAtomic error:&writeError]) {
-        if (outError) *outError = writeError ?: OPShareError(@"The photo could not be copied.");
-        return nil;
-    }
-    return [NSURL fileURLWithPath:path];
-}
-
-// Streams the original video to a temporary file in chunks, so even a large
-// video never sits in memory.
-static NSURL *OPExportVideo(PHAsset *asset, NSString *directory, NSError **outError) {
-    NSArray<PHAssetResource *> *resources = [PHAssetResource assetResourcesForAsset:asset];
-    PHAssetResource *resource = nil;
-    for (PHAssetResource *candidate in resources) {
-        if (candidate.type == PHAssetResourceTypeFullSizeVideo) { resource = candidate; break; }
-    }
-    if (!resource) {
-        for (PHAssetResource *candidate in resources) {
-            if (candidate.type == PHAssetResourceTypeVideo) { resource = candidate; break; }
-        }
-    }
-    if (!resource) resource = resources.firstObject;
-    if (!resource) {
-        if (outError) *outError = OPShareError(@"The video data is not available right now.");
-        return nil;
-    }
-
-    NSString *originalName = resource.originalFilename;
-    NSString *extension = originalName.pathExtension.length ? originalName.pathExtension : @"mov";
-    NSString *name = [OPSafeFileBaseName(originalName, asset.localIdentifier) stringByAppendingPathExtension:extension];
-    NSString *path = [directory stringByAppendingPathComponent:name];
-
-    NSFileManager *fm = [NSFileManager defaultManager];
-    if (![fm createFileAtPath:path contents:nil attributes:nil]) {
-        if (outError) *outError = OPShareError(@"The video could not be copied.");
-        return nil;
-    }
-    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
-    if (!handle) {
-        [fm removeItemAtPath:path error:nil];
-        if (outError) *outError = OPShareError(@"The video could not be copied.");
-        return nil;
-    }
-
-    PHAssetResourceRequestOptions *options = [PHAssetResourceRequestOptions new];
-    options.networkAccessAllowed = YES;
-
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    __block NSError *requestError = nil;
-    __block BOOL writeFailed = NO;
-    [[PHAssetResourceManager defaultManager] requestDataForAssetResource:resource
-                                                                   options:options
-                                                       dataReceivedHandler:^(NSData *data) {
-        @try {
-            [handle writeData:data];
-        } @catch (NSException *exception) {
-            (void)exception;
-            writeFailed = YES;
-        }
-    } completionHandler:^(NSError *error) {
-        requestError = error;
-        dispatch_semaphore_signal(semaphore);
-    }];
-    dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
-    @try {
-        [handle closeFile];
-    } @catch (NSException *exception) {
-        (void)exception;
-    }
-
-    if (requestError || writeFailed) {
-        [fm removeItemAtPath:path error:nil];
-        if (outError) *outError = requestError ?: OPShareError(@"The video could not be copied.");
-        return nil;
-    }
-    return [NSURL fileURLWithPath:path];
-}
-
-@implementation OPShareHelper
-
-+ (void)shareAssets:(NSArray<PHAsset *> *)assets
-     fromController:(UIViewController *)controller
-         sourceView:(UIView *)sourceView
-         sourceItem:(UIBarButtonItem *)sourceItem {
-    if (assets.count == 0 || !controller) return;
-
-    static BOOL preparing = NO;
-    if (preparing) return;
-    preparing = YES;
-
-    UIView *overlay = [[UIView alloc] initWithFrame:controller.view.bounds];
-    overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    overlay.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.28];
-    UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc]
-        initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
-    spinner.color = [UIColor whiteColor];
-    spinner.center = CGPointMake(CGRectGetMidX(overlay.bounds), CGRectGetMidY(overlay.bounds));
-    spinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
-                               UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    [spinner startAnimating];
-    [overlay addSubview:spinner];
-    [controller.view addSubview:overlay];
-
-    NSArray<PHAsset *> *snapshot = [assets copy];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSFileManager *fm = [NSFileManager defaultManager];
-        NSString *root = OPShareRootDirectory();
-        [fm removeItemAtPath:root error:nil];
-        NSString *session = [root stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
-        [fm createDirectoryAtPath:session withIntermediateDirectories:YES attributes:nil error:nil];
-
-        NSMutableArray<NSURL *> *urls = [NSMutableArray array];
-        NSString *failureMessage = nil;
-        for (NSUInteger i = 0; i < snapshot.count; i++) {
-            @autoreleasepool {
-                PHAsset *asset = snapshot[i];
-                NSString *directory = [session stringByAppendingPathComponent:[NSString stringWithFormat:@"%lu", (unsigned long)i]];
-                [fm createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
-                NSError *error = nil;
-                NSURL *url = nil;
-                if (asset.mediaType == PHAssetMediaTypeVideo) {
-                    url = OPExportVideo(asset, directory, &error);
-                } else {
-                    url = OPExportImage(asset, directory, &error);
-                }
-                if (url) {
-                    [urls addObject:url];
-                } else if (error && !failureMessage) {
-                    failureMessage = error.localizedDescription;
-                }
-            }
-        }
-
-        NSArray<NSURL *> *prepared = [urls copy];
-        OPRunOnMain(^{
-            [overlay removeFromSuperview];
-            preparing = NO;
-            if (prepared.count == 0) {
-                OPPresentAlert(controller, @"Couldn't Share",
-                               failureMessage.length ? failureMessage
-                                                     : @"The items could not be prepared. Try again.");
-                return;
-            }
-            UIActivityViewController *activity =
-                [[UIActivityViewController alloc] initWithActivityItems:prepared applicationActivities:nil];
-            UIPopoverPresentationController *popover = activity.popoverPresentationController;
-            if (popover) {
-                if (sourceItem) {
-                    popover.barButtonItem = sourceItem;
-                } else if (sourceView) {
-                    popover.sourceView = sourceView;
-                    popover.sourceRect = sourceView.bounds;
-                } else {
-                    popover.sourceView = controller.view;
-                    popover.sourceRect = CGRectMake(CGRectGetMidX(controller.view.bounds),
-                                                    CGRectGetMidY(controller.view.bounds), 1.0, 1.0);
-                    popover.permittedArrowDirections = 0;
-                }
-            }
-            [controller presentViewController:activity animated:YES completion:nil];
-        });
-    });
-}
-
-@end

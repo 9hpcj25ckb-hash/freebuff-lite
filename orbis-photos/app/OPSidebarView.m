@@ -48,6 +48,8 @@
 @property (nonatomic, strong) UIView *pillView;
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, assign) BOOL dropHighlighted;
+@property (nonatomic, assign) BOOL selectedForSidebar;
 - (void)configureWithItem:(OPSidebarItem *)item selected:(BOOL)selected;
 @end
 
@@ -88,17 +90,47 @@
     self.iconView.image = image;
     self.titleLabel.text = item.title;
     self.accessibilityLabel = item.title;
+    BOOL highlighted = self.dropHighlighted;
+    self.dropHighlighted = NO;
     [self op_applySelected:selected];
+    self.dropHighlighted = highlighted;
+    if (highlighted) [self op_updateAppearanceForSelected:selected];
 }
 
-- (void)op_applySelected:(BOOL)selected {
-    self.pillView.hidden = !selected;
-    self.iconView.tintColor = selected ? [UIColor whiteColor] : [UIColor systemBlueColor];
-    self.titleLabel.textColor = selected ? [UIColor whiteColor] : [UIColor colorWithWhite:0.92 alpha:1.0];
-    self.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:(selected ? UIFontWeightSemibold : UIFontWeightMedium)];
+- (void)setDropHighlighted:(BOOL)dropHighlighted {
+    if (_dropHighlighted == dropHighlighted) return;
+    _dropHighlighted = dropHighlighted;
+    [self op_updateAppearanceForSelected:self.selectedForSidebar];
+}
+
+- (void)op_updateAppearanceForSelected:(BOOL)selected {
+    if (selected) {
+        self.pillView.hidden = NO;
+        self.pillView.backgroundColor = [UIColor systemBlueColor];
+        self.iconView.tintColor = [UIColor whiteColor];
+        self.titleLabel.textColor = [UIColor whiteColor];
+        self.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
+    } else if (self.dropHighlighted) {
+        self.pillView.hidden = NO;
+        self.pillView.backgroundColor = [UIColor colorWithRed:0.12 green:0.48 blue:1.0 alpha:0.38];
+        self.iconView.tintColor = [UIColor whiteColor];
+        self.titleLabel.textColor = [UIColor whiteColor];
+        self.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
+    } else {
+        self.pillView.hidden = YES;
+        self.pillView.backgroundColor = [UIColor systemBlueColor];
+        self.iconView.tintColor = [UIColor systemBlueColor];
+        self.titleLabel.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+        self.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
+    }
     UIAccessibilityTraits traits = UIAccessibilityTraitButton;
     if (selected) traits |= UIAccessibilityTraitSelected;
     self.accessibilityTraits = traits;
+}
+
+- (void)op_applySelected:(BOOL)selected {
+    self.selectedForSidebar = selected;
+    [self op_updateAppearanceForSelected:selected];
 }
 
 - (void)layoutSubviews {
@@ -159,11 +191,13 @@
 
 #pragma mark - Sidebar view
 
-@interface OPSidebarView () <UITableViewDataSource, UITableViewDelegate>
+@interface OPSidebarView () <UITableViewDataSource, UITableViewDelegate, UIDropInteractionDelegate>
 @property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UIButton *settingsButton;
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, copy) NSArray<OPSidebarSection *> *sections;
 @property (nonatomic, assign) NSInteger selectedTag;
+@property (nonatomic, assign) NSInteger dropTargetTag;
 @end
 
 @implementation OPSidebarView
@@ -174,6 +208,7 @@
     self.backgroundColor = [UIColor blackColor];
     self.clipsToBounds = YES;
     _sections = @[];
+    _dropTargetTag = NSNotFound;
 
     _titleLabel = [[UILabel alloc] init];
     _titleLabel.text = @"Photos";
@@ -181,6 +216,20 @@
     _titleLabel.textColor = [UIColor whiteColor];
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     [self addSubview:_titleLabel];
+
+    _settingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIImage *gear = [UIImage systemImageNamed:@"gearshape"];
+    if (gear) {
+        _settingsButton.configuration = nil;
+        [_settingsButton setImage:gear forState:UIControlStateNormal];
+    } else {
+        [_settingsButton setTitle:@"Settings" forState:UIControlStateNormal];
+    }
+    _settingsButton.tintColor = [UIColor colorWithWhite:0.86 alpha:1.0];
+    _settingsButton.accessibilityLabel = @"Orbis Photos settings";
+    _settingsButton.frame = CGRectMake(0.0, 0.0, 40.0, 40.0);
+    [_settingsButton addTarget:self action:@selector(op_settingsTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self addSubview:_settingsButton];
 
     _tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleGrouped];
     _tableView.backgroundColor = [UIColor blackColor];
@@ -195,7 +244,13 @@
     _tableView.sectionFooterHeight = 0.0;
     [_tableView registerClass:[OPSidebarCell class] forCellReuseIdentifier:@"OPSidebarCell"];
     [self addSubview:_tableView];
+    UIDropInteraction *drop = [[UIDropInteraction alloc] initWithDelegate:self];
+    [self addInteraction:drop];
     return self;
+}
+
+- (void)op_settingsTapped {
+    if (self.onSettings) self.onSettings();
 }
 
 - (void)setSections:(NSArray<OPSidebarSection *> *)sections selectedTag:(NSInteger)tag {
@@ -216,7 +271,8 @@
     CGFloat bottom = self.safeAreaInsets.bottom;
     CGFloat width = self.bounds.size.width;
     CGFloat height = self.bounds.size.height;
-    self.titleLabel.frame = CGRectMake(20.0, top + 8.0, MAX(0.0, width - 40.0), 32.0);
+    self.titleLabel.frame = CGRectMake(20.0, top + 8.0, MAX(0.0, width - 64.0), 32.0);
+    self.settingsButton.frame = CGRectMake(MAX(0.0, width - 48.0), top + 4.0, 40.0, 40.0);
     CGFloat tableTop = top + 48.0;
     self.tableView.frame = CGRectMake(0.0, tableTop, width, MAX(0.0, height - tableTop - bottom));
 }
@@ -288,6 +344,88 @@
         OPSidebarItem *item = [self op_itemAtIndexPath:indexPath];
         if (item) [cell configureWithItem:item selected:(item.tag == self.selectedTag)];
     }
+}
+
+
+#pragma mark - Drag and drop onto rows
+
+- (nullable OPSidebarItem *)op_itemForDropSession:(id<UIDropSession>)session {
+    if (!self.onDropAssets || !self.canDropOnItem) return nil;
+    CGPoint point = [session locationInView:self.tableView];
+    if (!CGRectContainsPoint(self.tableView.bounds, point)) return nil;
+    NSIndexPath *indexPath = [self.tableView indexPathForRowAtPoint:point];
+    if (!indexPath) return nil;
+    return [self op_itemAtIndexPath:indexPath];
+}
+
+- (void)op_setDropTargetTag:(NSInteger)tag {
+    if (self.dropTargetTag == tag) return;
+    self.dropTargetTag = tag;
+    for (NSIndexPath *indexPath in self.tableView.indexPathsForVisibleRows) {
+        OPSidebarCell *cell = (OPSidebarCell *)[self.tableView cellForRowAtIndexPath:indexPath];
+        if (![cell isKindOfClass:[OPSidebarCell class]]) continue;
+        OPSidebarItem *item = [self op_itemAtIndexPath:indexPath];
+        cell.dropHighlighted = (item != nil && item.tag == tag);
+    }
+}
+
+- (BOOL)dropInteraction:(UIDropInteraction *)interaction canHandleSession:(id<UIDropSession>)session {
+    (void)interaction;
+    if (!self.onDropAssets || !self.canDropOnItem) return NO;
+    for (UIDragItem *item in session.items) {
+        if ([item.localObject isKindOfClass:[NSString class]]) return YES;
+    }
+    return NO;
+}
+
+- (UIDropProposal *)dropInteraction:(UIDropInteraction *)interaction sessionDidUpdate:(id<UIDropSession>)session {
+    (void)interaction;
+    OPSidebarItem *item = [self op_itemForDropSession:session];
+    if (item && self.canDropOnItem && self.canDropOnItem(item)) {
+        [self op_setDropTargetTag:item.tag];
+        UIDropProposal *proposal = [[UIDropProposal alloc] initWithDropOperation:UIDropOperationCopy];
+        proposal.precise = YES;
+        return proposal;
+    }
+    [self op_setDropTargetTag:NSNotFound];
+    return [[UIDropProposal alloc] initWithDropOperation:UIDropOperationForbidden];
+}
+
+- (void)dropInteraction:(UIDropInteraction *)interaction sessionDidExit:(id<UIDropSession>)session {
+    (void)interaction;
+    (void)session;
+    [self op_setDropTargetTag:NSNotFound];
+}
+
+- (void)dropInteraction:(UIDropInteraction *)interaction performDrop:(id<UIDropSession>)session {
+    (void)interaction;
+    OPSidebarItem *item = [self op_itemForDropSession:session];
+    NSMutableArray<NSString *> *identifiers = [NSMutableArray array];
+    for (UIDragItem *dragItem in session.items) {
+        if ([dragItem.localObject isKindOfClass:[NSString class]]) {
+            [identifiers addObject:(NSString *)dragItem.localObject];
+        }
+    }
+    [self op_setDropTargetTag:NSNotFound];
+    if (!item || identifiers.count == 0 || !self.onDropAssets) return;
+    NSArray<NSString *> *wanted = [identifiers copy];
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableArray<PHAsset *> *assets = [NSMutableArray array];
+        PHFetchResult<PHAsset *> *result = [PHAsset fetchAssetsWithLocalIdentifiers:wanted options:nil];
+        [result enumerateObjectsUsingBlock:^(PHAsset *asset, NSUInteger idx, BOOL *stop) {
+            (void)idx;
+            (void)stop;
+            if (asset) [assets addObject:asset];
+        }];
+        NSArray<PHAsset *> *resolved = [assets copy];
+        OPRunOnMain(^{
+            OPSidebarView *strongSelf = weakSelf;
+            if (strongSelf && strongSelf.onDropAssets && resolved.count > 0) {
+                strongSelf.onDropAssets(resolved, item);
+            }
+        });
+    });
 }
 
 @end

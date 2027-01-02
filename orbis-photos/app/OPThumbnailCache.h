@@ -24,6 +24,16 @@ NS_ASSUME_NONNULL_BEGIN
                                    pixelSize:(CGSize)pixelSize
                                       result:(void (^)(UIImage * _Nullable image, BOOL degraded))result;
 - (void)cancelRequest:(PHImageRequestID)requestID;
+
+// Warms the cache for the next screenful of photos while the user scrolls.
+// At most four requests run at once, already cached photos are skipped, and a
+// new call replaces the previous prefetch. Safe to call from the main thread.
+- (void)prefetchAssets:(NSArray<PHAsset *> *)assets pixelSize:(CGSize)pixelSize;
+- (void)cancelPrefetch;
+
+// Applies the cache size chosen in Settings (16-128 MB, default 48 MB).
+- (void)applyCacheLimitFromPrefs;
+
 - (void)clear;
 
 @end
