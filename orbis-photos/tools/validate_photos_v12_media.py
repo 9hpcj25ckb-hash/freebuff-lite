@@ -29,7 +29,7 @@ def check_v12_media(c, root):
                 "tweak/OrbisPhotos.plist", "tools/build_photos.py", "tools/validate_photos.py",
                 "tools/validate_photos_sources.py", "tools/validate_photos_v12.py"):
         c.check((root / rel).is_file(), "v1.2 file present: " + rel)
-    c.check((root / "VERSION").read_text(encoding="utf-8").strip() == "1.2.1", "VERSION is 1.2.1")
+    c.check((root / "VERSION").read_text(encoding="utf-8").strip() == "1.2.2", "VERSION is 1.2.2")
 
     grid = "".join(read_app(name) for name in (
         "OPGridViewController.m", "OPGridViewController+Header.m", "OPGridViewController+Setup.m",
@@ -94,11 +94,23 @@ def check_v12_media(c, root):
                   "Black Point", "Saturation", "Vibrance", "Warmth", "Tint", "Sharpness",
                   "Definition", "Vignette", "Noise Reduction"):
         c.check('@"%s"' % label in editor_model, "editor adjustment: " + label)
-    c.check("OPEditorSharedContext" in editor_model and "kCIContextUseSoftwareRenderer" in editor_model
+    editor_vc_main = read_app("OPEditorViewController.m")
+    c.check("OPEditorSharedContext" in editor_model and "contextWithCGContext" in editor_model
             and "contextWithMTLDevice" not in editor_model and "OPEditorRenderQueue" in editor_model
             and "OPEditorRenderQueue" in editor_vc and "dispatch_async(OPEditorRenderQueue()" in editor_vc
-            and "dispatch_get_global_queue" in editor_vc and "OPEditorSharedContext();" in editor_vc,
-            "editor prewarms a CPU Core Image context on main and renders on one serial background queue (no Metal on background threads)")
+            and "dispatch_get_global_queue" in editor_vc and "OPEditorRenderImage" in editor_model
+            and "drawImage:" in editor_model and "OPEditorSharedContext();" not in editor_vc_main,
+            "editor renders on a CPU CGContext Core Image surface made lazily on the render queue, never in editor open")
+    c.check("editor viewDidLoad: start" in editor_vc_main and "editor vdl 1: background" in editor_vc_main
+            and "editor vdl 10: chrome ready" in editor_vc_main and "editor viewDidLoad: end" in editor_vc_main
+            and "editor viewDidLoad exception:" in editor_vc_main and "editor op_loadPreview exception:" in editor_vc_main
+            and "OPDiagLog(@\"editor context: creating" in editor_model,
+            "editor viewDidLoad logs every setup step, catches exceptions and logs Core Image context creation")
+    c.check("sourceUIImage" in editor_vc and "plain photo shown" in editor_vc
+            and "imageView.image = result" in editor_vc
+            and "contextWithCGContext" in editor_model and "CGImageDestinationCreateWithURL" in editor_vc
+            and "writeJPEGRepresentationOfImage" not in editor_vc and "createCGImage" not in editor_vc,
+            "editor shows the plain PhotoKit photo first; saving renders into its own CPU bitmap and writes JPEG with ImageIO")
     c.check("op_editCurrent" in viewer and "presentedViewController" in viewer
             and "dispatch_async(dispatch_get_main_queue()" in viewer and "OPDiagLog" in viewer,
             "Edit is presented on the next main-queue turn with a double-presentation guard and logs")
@@ -126,9 +138,20 @@ def check_v12_media(c, root):
             and "UTTypeJPEG" in drag_support and "UTTypePNG" in drag_support
             and "UTTypeQuickTimeMovie" in drag_support and "localObject" in drag_support,
             "drag items carry lazy NSItemProvider file representations and the asset id")
-    c.check("itemsForBeginningSession" in grid_drag and "itemsForAddingToSession" in grid_drag
-            and "op_selectedAssets" in grid_drag and "OPDragItemsForAssets" in grid_drag,
-            "grid starts a drag on long press and drags all selected photos in Select mode")
+    setup_src = read_app("OPGridViewController+Setup.m")
+    c.check("collectionView:itemsForBeginningDragSession:" in grid_drag
+            and "itemsForBeginningDragSession:(id<UIDragSession>)session" in grid_drag
+            and "itemsForAddingToDragSession:(id<UIDragSession>)session" in grid_drag
+            and "itemsForBeginningSession:" not in grid_drag and "itemsForAddingToSession:" not in grid_drag
+            and "op_selectedAssets" in grid_drag and "OPDragItemsForAssets" in grid_drag
+            and "dragSessionWillBegin:" in grid_drag and "dragSessionDidEnd:" in grid_drag
+            and "grid drag: begin with" in grid_drag and "grid drag: session willBegin" in grid_drag
+            and "grid drag: didLift" in grid_drag,
+            "grid drag delegate uses the SDK drag-session selectors, drags all selected photos in Select mode and logs willBegin/didLift")
+    c.check("dragInteractionEnabled = YES" in setup_src
+            and "self.collectionView.dragDelegate = (id<UICollectionViewDragDelegate>)self" in setup_src
+            and "allowsSelection = YES" in setup_src and "UIDropInteraction" in setup_src,
+            "collection view drag interaction is enabled with the grid as drag delegate")
     c.check("allowsSelection = YES" in read_app("OPGridViewController+Setup.m")
             and "cancelsTouchesInView" not in read_app("OPGridViewController+Setup.m")
             and "op_collectionTapped" not in grid and "op_collectionTapped" not in read_app("OPGridViewController+Private.h")
