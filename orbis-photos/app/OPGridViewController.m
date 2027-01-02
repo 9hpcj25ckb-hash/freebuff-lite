@@ -15,6 +15,7 @@
 // support types in OPGridSupport.m and the cache window in OPThumbnailWindow.m.
 
 #import "OPGridViewController+Private.h"
+#import "OPDiag.h"
 
 static NSString * const kOPAssetCellID = @"OPAssetCell";
 static NSString * const kOPHeaderID = @"OPDateHeaderView";
@@ -62,6 +63,7 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    OPDiagLog(@"OPGridViewController viewDidLoad: start");
     self.view.backgroundColor = [UIColor systemBackgroundColor];
     self.navigationItem.title = self.screenTitle;
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
@@ -79,6 +81,7 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
                                                object:nil];
 
     [self op_refreshAccess];
+    OPDiagLog(@"OPGridViewController viewDidLoad: end");
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -170,6 +173,8 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
     self.limitedBanner.backgroundColor = [UIColor secondarySystemBackgroundColor];
     self.limitedBanner.clipsToBounds = YES;
     self.limitedBanner.hidden = YES;
+    // Add the banner to the view before any constraint that links it to self.view.
+    [self.view addSubview:self.limitedBanner];
 
     UILabel *label = [UILabel new];
     label.text = @"Limited photo access";
@@ -201,7 +206,6 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
         self.bannerHeight,
         [self.limitedBanner.topAnchor constraintEqualToAnchor:safe.topAnchor],
     ]];
-    [self.view addSubview:self.limitedBanner];
 }
 
 - (void)op_setupStateView {
@@ -290,6 +294,7 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
 
 - (void)op_refreshAccess {
     PHAuthorizationStatus status = [PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite];
+    OPDiagLog(@"OPGridViewController op_refreshAccess: before (status=%ld)", (long)status);
     BOOL allowed = OPIsAuthorizedStatus(status);
     self.limited = (status == PHAuthorizationStatusLimited);
     self.needsAccess = (!allowed && status != PHAuthorizationStatusNotDetermined);
@@ -327,6 +332,8 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
         [self op_reload];
     }
     [self op_updateState];
+    OPDiagLog(@"OPGridViewController op_refreshAccess: after (allowed=%d limited=%d needsAccess=%d)",
+              self.allowed ? 1 : 0, self.limited ? 1 : 0, self.needsAccess ? 1 : 0);
 }
 
 - (void)op_updateBanner {
