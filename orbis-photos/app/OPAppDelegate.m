@@ -23,7 +23,10 @@
     OPDiagLog(@"application:didFinishLaunching: start");
 
     // Remove files left over from an earlier share, so /tmp does not grow.
-    OPCleanupShareTmp();
+    // File work runs off the main thread so launch is never blocked by it.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        OPCleanupShareTmp();
+    });
 
     [self op_configureAppearance];
 
@@ -88,18 +91,28 @@
     [nav configureWithOpaqueBackground];
     nav.backgroundColor = black;
     nav.shadowColor = OPHairlineColor();
-    nav.titleTextAttributes = @{NSForegroundColorAttributeName: [UIColor whiteColor]};
+    nav.titleTextAttributes = @{
+        NSForegroundColorAttributeName: [UIColor whiteColor],
+        NSFontAttributeName: [UIFont systemFontOfSize:17.0 weight:UIFontWeightSemibold],
+    };
     UINavigationBar *navBar = [UINavigationBar appearance];
     navBar.standardAppearance = nav;
     navBar.scrollEdgeAppearance = nav;
     navBar.compactAppearance = nav;
     navBar.tintColor = accent;
 
+    UIFont *tabFont = [UIFont systemFontOfSize:10.0 weight:UIFontWeightMedium];
     UITabBarItemAppearance *tabItem = [[UITabBarItemAppearance alloc] init];
     tabItem.normal.iconColor = muted;
-    tabItem.normal.titleTextAttributes = @{NSForegroundColorAttributeName: muted};
+    tabItem.normal.titleTextAttributes = @{
+        NSForegroundColorAttributeName: muted,
+        NSFontAttributeName: tabFont,
+    };
     tabItem.selected.iconColor = accent;
-    tabItem.selected.titleTextAttributes = @{NSForegroundColorAttributeName: accent};
+    tabItem.selected.titleTextAttributes = @{
+        NSForegroundColorAttributeName: accent,
+        NSFontAttributeName: tabFont,
+    };
     UITabBarAppearance *tab = [[UITabBarAppearance alloc] init];
     [tab configureWithOpaqueBackground];
     tab.backgroundColor = black;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Orbis Photos - Hidden album lock: Keychain-backed secret, attempt limits and
-// the once-per-session unlock grace period.
+// the session unlock state (no timed re-lock).
 
 #import <UIKit/UIKit.h>
 
@@ -38,11 +38,12 @@ typedef NS_ENUM(NSInteger, OPLockMode) {
 // Removes the Keychain items and turns the lock switch off.
 - (BOOL)clearLockWithError:(NSError * _Nullable * _Nullable)outError;
 
-// Session / grace period.
+// Session state. An unlock lasts until Orbis Photos closes. The app asks once
+// when you leave Hidden and come back in the same session (lock again now or
+// keep it unlocked); lockNow ends the unlock early.
 - (BOOL)requiresUnlock;
 - (void)noteUnlocked;
-- (void)noteAppDidEnterBackground;
-- (void)noteAppDidBecomeActive;
+- (void)lockNow;
 - (NSTimeInterval)blockedRemainingSeconds;
 
 @end

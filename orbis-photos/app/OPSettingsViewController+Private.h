@@ -16,7 +16,7 @@ typedef NS_ENUM(NSInteger, OPSettingsSection) {
     OPSettingsSectionOverride,
     OPSettingsSectionLock,
     OPSettingsSectionLockOptions,
-    OPSettingsSectionTiming,
+    OPSettingsSectionLockBehavior,
     OPSettingsSectionThumbnails,
     OPSettingsSectionSharing,
     OPSettingsSectionAbout,
@@ -31,7 +31,6 @@ enum {
     OPSegmentTagLockType = 201,
     OPSegmentTagDigits = 202,
     OPSegmentTagPatternGrid = 203,
-    OPSegmentTagGrace = 204,
     OPSegmentTagThumbQuality = 205,
     OPSegmentTagShareSize = 206,
 };

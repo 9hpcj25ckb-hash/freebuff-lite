@@ -32,6 +32,7 @@
     button.accessibilityLabel = @"Back";
     button.accessibilityHint = @"Close the viewer";
     [button addTarget:self action:@selector(op_closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    OPAddHoverLift(button);
     return button;
 }
 
@@ -55,6 +56,7 @@
     button.configuration = config;
     button.accessibilityLabel = title;
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    OPAddHoverLift(button);
     return button;
 }
 

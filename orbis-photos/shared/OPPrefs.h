@@ -17,7 +17,7 @@ extern NSString * const OPKeyLockMode;             // NSInteger 1 passcode / 2 p
 extern NSString * const OPKeyLockPatternGrid;      // NSInteger 3 or 4
 extern NSString * const OPKeyLockPassAlnum;        // BOOL
 extern NSString * const OPKeyLockPassLength;       // NSInteger 4..8 (numeric)
-extern NSString * const OPKeyLockGraceSeconds;     // NSInteger 15/30/60/300
+extern NSString * const OPKeyLockGraceSeconds;     // legacy (unused): timed re-lock was removed
 extern NSString * const OPKeyLockFailCount;        // NSInteger
 extern NSString * const OPKeyLockBlockedUntil;     // double (timeIntervalSince1970)
 extern NSString * const OPKeyThumbQuality;         // NSInteger 0 fast / 1 balanced / 2 sharp
@@ -26,9 +26,10 @@ extern NSString * const OPKeyShareMaxDimension;    // NSInteger 0 original / 102
 
 @interface OPPrefs : NSObject
 
-// A fresh NSUserDefaults for the shared suite, synchronized so values written
-// by another process (Settings app, tweak) are visible.
+// The shared-suite NSUserDefaults (one instance per process). Values written
+// by another process are picked up after reloadFromDisk.
 + (NSUserDefaults *)freshDefaults;
++ (void)reloadFromDisk;
 + (BOOL)boolForKey:(NSString *)key defaultValue:(BOOL)defaultValue;
 + (NSInteger)integerForKey:(NSString *)key defaultValue:(NSInteger)defaultValue;
 + (double)doubleForKey:(NSString *)key defaultValue:(double)defaultValue;
