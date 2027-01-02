@@ -24,6 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) UIButton *heartButton;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UIButton *shareButton;
+@property (nonatomic, strong) UIButton *editButton;
 @property (nonatomic, strong) UIButton *infoButton;
 @property (nonatomic, strong) UIButton *deleteButton;
 

@@ -1,6 +1,10 @@
 #!/bin/sh
 # Orbis Photos postinst: register the app bundle with uicache so its icon
 # shows on the Home Screen. Rootless layout (/var/jb). Never fails install.
+# No respring is done here. After the first install or update, respring once
+# so SpringBoard loads the OrbisPhotos.dylib Photos override tweak. The app,
+# the Settings page and the tweak toggles work without that respring; only the
+# new dylib needs one load after install.
 if [ -x /var/jb/usr/bin/uicache ] && [ -d /var/jb/Applications/OrbisPhotos.app ]; then
     /var/jb/usr/bin/uicache -p /var/jb/Applications/OrbisPhotos.app || true
 fi

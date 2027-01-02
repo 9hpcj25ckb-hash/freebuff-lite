@@ -104,6 +104,10 @@
     [self.heartButton setImage:image forState:UIControlStateNormal];
     self.heartButton.tintColor = favorite ? [UIColor systemPinkColor] : [UIColor whiteColor];
     self.heartButton.accessibilityLabel = favorite ? @"Remove from Favorites" : @"Add to Favorites";
+    BOOL canEdit = (asset.mediaType == PHAssetMediaTypeImage);
+    self.editButton.enabled = canEdit;
+    self.editButton.alpha = canEdit ? 1.0 : 0.35;
+    self.editButton.accessibilityLabel = canEdit ? @"Edit photo" : @"Edit (photos only)";
 }
 
 @end

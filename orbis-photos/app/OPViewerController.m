@@ -9,6 +9,7 @@
 #import "OPViewerController.h"
 #import "OPViewerController+Private.h"
 #import "OPInfoViewController.h"
+#import "OPEditorViewController.h"
 #import "OPUtil.h"
 #import "OPViewerCell.h"
 
@@ -100,6 +101,9 @@ static NSString * const kOPViewerCellID = @"OPViewerCell";
     self.shareButton = [self op_makeBottomButtonWithTitle:@"Share"
                                                   symbol:@"square.and.arrow.up"
                                                   action:@selector(op_shareCurrent)];
+    self.editButton = [self op_makeBottomButtonWithTitle:@"Edit"
+                                                  symbol:@"slider.horizontal.3"
+                                                  action:@selector(op_editCurrent)];
     self.infoButton = [self op_makeBottomButtonWithTitle:@"Info"
                                                  symbol:@"info.circle"
                                                  action:@selector(op_showInfo)];
@@ -107,6 +111,7 @@ static NSString * const kOPViewerCellID = @"OPViewerCell";
                                                    symbol:@"trash"
                                                    action:@selector(op_deleteCurrent)];
     [self.bottomBar addSubview:self.shareButton];
+    [self.bottomBar addSubview:self.editButton];
     [self.bottomBar addSubview:self.infoButton];
     [self.bottomBar addSubview:self.deleteButton];
 
@@ -150,10 +155,11 @@ static NSString * const kOPViewerCellID = @"OPViewerCell";
     self.titleLabel.frame = CGRectMake(titleX, safeTop + 2.0, titleWidth, 44.0);
 
     CGFloat rowHeight = 48.0;
-    CGFloat buttonWidth = size.width / 3.0;
+    CGFloat buttonWidth = size.width / 4.0;
     self.shareButton.frame = CGRectMake(0.0, 4.0, buttonWidth, rowHeight);
-    self.infoButton.frame = CGRectMake(buttonWidth, 4.0, buttonWidth, rowHeight);
-    self.deleteButton.frame = CGRectMake(buttonWidth * 2.0, 4.0, buttonWidth, rowHeight);
+    self.editButton.frame = CGRectMake(buttonWidth, 4.0, buttonWidth, rowHeight);
+    self.infoButton.frame = CGRectMake(buttonWidth * 2.0, 4.0, buttonWidth, rowHeight);
+    self.deleteButton.frame = CGRectMake(buttonWidth * 3.0, 4.0, buttonWidth, rowHeight);
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
@@ -308,6 +314,28 @@ static NSString * const kOPViewerCellID = @"OPViewerCell";
                 fromController:self
                     sourceView:self.shareButton
                     sourceItem:nil];
+}
+
+- (void)op_editCurrent {
+    PHAsset *asset = [self op_currentAsset];
+    if (!asset || asset.mediaType != PHAssetMediaTypeImage) return;
+    OPEditorViewController *editor = [[OPEditorViewController alloc] initWithAsset:asset];
+    __weak typeof(self) weakSelf = self;
+    editor.onSaved = ^(BOOL saved, BOOL asCopy) {
+        (void)asCopy;
+        OPViewerController *strongSelf = weakSelf;
+        if (!strongSelf || !saved) return;
+        [strongSelf op_reloadCurrentPage];
+    };
+    [self presentViewController:editor animated:YES completion:nil];
+}
+
+- (void)op_reloadCurrentPage {
+    PHAsset *asset = [self op_currentAsset];
+    if (!asset) return;
+    NSIndexPath *indexPath = [NSIndexPath indexPathForItem:(NSInteger)self.index inSection:0];
+    OPViewerCell *cell = (OPViewerCell *)[self.collectionView cellForItemAtIndexPath:indexPath];
+    if (cell) [cell configureWithAsset:asset targetSize:[self op_viewerTargetSize]];
 }
 
 - (void)op_showInfo {

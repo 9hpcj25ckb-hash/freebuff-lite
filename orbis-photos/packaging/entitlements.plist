@@ -12,5 +12,11 @@
   <true/>
   <key>com.apple.private.security.storage.AppDataContainers</key>
   <true/>
+  <key>application-identifier</key>
+  <string>com.nirab.orbisphotos</string>
+  <key>keychain-access-groups</key>
+  <array>
+    <string>com.nirab.orbisphotos</string>
+  </array>
 </dict>
 </plist>

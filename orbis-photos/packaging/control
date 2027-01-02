@@ -2,7 +2,7 @@ Package: com.nirab.orbisphotos
 Name: Orbis Photos
 Version: @VERSION@
 Architecture: iphoneos-arm64
-Description: Lightweight Photos app for iPad: Finder-style sidebar, pitch black Photos-like layout, dense sharp thumbnail grid, albums, viewer with zoom, favorite, delete, share, info, and cheap date/type search.
+Description: Lightweight Photos app for iPad: Finder-style sidebar (hide/show, swipe), pitch black Photos-like grid with 4/6 or custom columns, albums, viewer with zoom, photo editor (crop, filters, adjustments, auto-enhance, save or save as copy), instant share sheet, drag and drop, Hidden album lock (passcode or pattern in the Keychain), Settings app page (Settings > Orbis Photos), and a SpringBoard tweak that opens Orbis Photos instead of Photos (BuffyAsk compatible).
 Maintainer: Nirab <nirab@users.noreply.github.com>
 Author: Nirab
 Section: Tweaks
