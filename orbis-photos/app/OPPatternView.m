@@ -65,12 +65,12 @@
 
 - (CGFloat)dotRadius {
     CGFloat cell = [self cellSide];
-    return cell * (self.gridSize == 4 ? 0.095 : 0.115);
+    return cell * (self.gridSize == 4 ? 0.125 : 0.11);
 }
 
 - (NSInteger)dotNearPoint:(CGPoint)point {
     CGFloat cell = [self cellSide];
-    CGFloat maxDistance = cell * 0.36;
+    CGFloat maxDistance = cell * 0.40;
     NSInteger best = NSNotFound;
     CGFloat bestDistance = maxDistance;
     NSInteger total = self.gridSize * self.gridSize;
@@ -160,7 +160,7 @@
 
     // Lines between selected dots.
     UIBezierPath *path = [UIBezierPath bezierPath];
-    path.lineWidth = 5.0;
+    path.lineWidth = 4.0;
     path.lineCapStyle = kCGLineCapRound;
     path.lineJoinStyle = kCGLineJoinRound;
     for (NSUInteger i = 0; i < self.selected.count; i++) {
@@ -185,15 +185,15 @@
         if (chosen) {
             [[UIColor colorWithRed:0.12 green:0.48 blue:1.0 alpha:1.0] setFill];
             [[UIBezierPath bezierPathWithOvalInRect:dotRect] fill];
-            CGRect inner = CGRectInset(dotRect, radius * 0.62, radius * 0.62);
+            CGRect inner = CGRectInset(dotRect, radius * 0.60, radius * 0.60);
             [[UIColor whiteColor] setFill];
             [[UIBezierPath bezierPathWithOvalInRect:inner] fill];
         } else {
             [[UIColor colorWithWhite:0.0 alpha:1.0] setFill];
             [[UIBezierPath bezierPathWithOvalInRect:dotRect] fill];
-            [[UIColor colorWithWhite:0.42 alpha:1.0] setStroke];
-            UIBezierPath *ring = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(dotRect, 1.5, 1.5)];
-            ring.lineWidth = 2.5;
+            [[UIColor colorWithWhite:0.40 alpha:1.0] setStroke];
+            UIBezierPath *ring = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(dotRect, 1.2, 1.2)];
+            ring.lineWidth = 2.0;
             [ring stroke];
         }
     }
@@ -201,7 +201,7 @@
 
 - (void)shake {
     CAKeyframeAnimation *animation = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
-    animation.values = @[@0.0, @-14.0, @14.0, @-10.0, @10.0, @-5.0, @5.0, @0.0];
+    animation.values = @[@0.0, @-10.0, @10.0, @-7.0, @7.0, @-4.0, @4.0, @0.0];
     animation.duration = 0.42;
     animation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
     [self.layer addAnimation:animation forKey:@"OPPatternShake"];

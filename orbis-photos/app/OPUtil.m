@@ -7,6 +7,7 @@
 #import <PhotosUI/PhotosUI.h>
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <objc/runtime.h>
 
 #pragma mark - Main queue
 
@@ -17,6 +18,40 @@ void OPRunOnMain(dispatch_block_t block) {
     } else {
         dispatch_async(dispatch_get_main_queue(), block);
     }
+}
+
+#pragma mark - Pointer hover
+
+@interface OPHoverLiftTarget : NSObject
+@property (nonatomic, weak) UIView *view;
+- (void)op_hoverChanged:(UIHoverGestureRecognizer *)recognizer;
+@end
+
+@implementation OPHoverLiftTarget
+
+- (void)op_hoverChanged:(UIHoverGestureRecognizer *)recognizer {
+    UIView *view = self.view;
+    if (!view) return;
+    BOOL inside = (recognizer.state == UIGestureRecognizerStateBegan ||
+                   recognizer.state == UIGestureRecognizerStateChanged);
+    [UIView animateWithDuration:0.14
+                          delay:0.0
+                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        view.transform = inside ? CGAffineTransformMakeScale(1.04, 1.04) : CGAffineTransformIdentity;
+    } completion:nil];
+}
+
+@end
+
+void OPAddHoverLift(UIView *view) {
+    if (!view) return;
+    OPHoverLiftTarget *target = [OPHoverLiftTarget new];
+    target.view = view;
+    UIHoverGestureRecognizer *hover = [[UIHoverGestureRecognizer alloc] initWithTarget:target
+                                                                                action:@selector(op_hoverChanged:)];
+    [view addGestureRecognizer:hover];
+    objc_setAssociatedObject(view, "OPHoverLiftTarget", target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 #pragma mark - Theme
@@ -59,36 +94,51 @@ void OPRequestPhotoAccess(void (^completion)(BOOL allowed, BOOL limited)) {
 #pragma mark - Image options
 
 PHImageRequestOptions *OPGridImageOptions(void) {
-    PHImageRequestOptions *options = [PHImageRequestOptions new];
     // Quality preference (Settings > Orbis Photos > Thumbnails):
-    //   0 Fast     = Opportunistic + Fast (v1.1 default, lightest)
+    //   0 Fast     = Opportunistic + Fast (default, lightest)
     //   1 Balanced = Opportunistic + Exact (sharp edges, quick first paint)
     //   2 Sharp    = HighQualityFormat + Exact (sharpest, slowest)
-    NSInteger quality = [OPPrefs thumbQuality];
-    if (quality >= 2) {
-        options.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;
-        options.resizeMode = PHImageRequestOptionsResizeModeExact;
-    } else if (quality == 1) {
-        options.deliveryMode = PHImageRequestOptionsDeliveryModeOpportunistic;
-        options.resizeMode = PHImageRequestOptionsResizeModeExact;
-    } else {
+    // The three option sets never change after creation, so they are built once
+    // and shared by every thumbnail request and prefetch (fewer allocations
+    // while scrolling).
+    static PHImageRequestOptions *fastOptions;
+    static PHImageRequestOptions *balancedOptions;
+    static PHImageRequestOptions *sharpOptions;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        fastOptions = [PHImageRequestOptions new];
         // Opportunistic: PhotoKit first sends a small fast thumbnail, then the
         // sharp one at the requested pixel size. Fast resize keeps it quick.
-        options.deliveryMode = PHImageRequestOptionsDeliveryModeOpportunistic;
-        options.resizeMode = PHImageRequestOptionsResizeModeFast;
-    }
-    options.version = PHImageRequestOptionsVersionCurrent;
-    // iCloud Photos may fetch the thumbnail; PhotoKit still returns only the requested size.
-    options.networkAccessAllowed = YES;
-    return options;
+        fastOptions.deliveryMode = PHImageRequestOptionsDeliveryModeOpportunistic;
+        fastOptions.resizeMode = PHImageRequestOptionsResizeModeFast;
+        balancedOptions = [PHImageRequestOptions new];
+        balancedOptions.deliveryMode = PHImageRequestOptionsDeliveryModeOpportunistic;
+        balancedOptions.resizeMode = PHImageRequestOptionsResizeModeExact;
+        sharpOptions = [PHImageRequestOptions new];
+        sharpOptions.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;
+        sharpOptions.resizeMode = PHImageRequestOptionsResizeModeExact;
+        for (PHImageRequestOptions *options in @[fastOptions, balancedOptions, sharpOptions]) {
+            options.version = PHImageRequestOptionsVersionCurrent;
+            // iCloud Photos may fetch the thumbnail; PhotoKit still returns only the requested size.
+            options.networkAccessAllowed = YES;
+        }
+    });
+    NSInteger quality = [OPPrefs thumbQuality];
+    if (quality >= 2) return sharpOptions;
+    if (quality == 1) return balancedOptions;
+    return fastOptions;
 }
 
 PHImageRequestOptions *OPViewerImageOptions(void) {
-    PHImageRequestOptions *options = [PHImageRequestOptions new];
-    options.deliveryMode = PHImageRequestOptionsDeliveryModeOpportunistic;
-    options.resizeMode = PHImageRequestOptionsResizeModeExact;
-    options.version = PHImageRequestOptionsVersionCurrent;
-    options.networkAccessAllowed = YES;
+    static PHImageRequestOptions *options;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        options = [PHImageRequestOptions new];
+        options.deliveryMode = PHImageRequestOptionsDeliveryModeOpportunistic;
+        options.resizeMode = PHImageRequestOptionsResizeModeExact;
+        options.version = PHImageRequestOptionsVersionCurrent;
+        options.networkAccessAllowed = YES;
+    });
     return options;
 }
 
