@@ -189,7 +189,7 @@
         }
         if (indexPath.row == 1) {
             return [self op_switchCellTitle:@"Letters & Numbers"
-                                        key:OPKeyPassAlnum
+                                        key:OPKeyLockPassAlnum
                                          on:alnum
                                     enabled:(!hasSecret && !pattern)];
         }
