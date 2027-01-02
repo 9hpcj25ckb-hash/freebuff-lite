@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Orbis Photos - grid collection view data source and delegate.
 //
-// Cells are reused, sized to a square grid, and only ask PhotoKit for a
-// thumbnail at the cell's pixel size. The thumbnail cache window lives in
-// OPThumbnailWindow.m; selection lives in OPGridViewController+Selection.m.
+// Cells are reused, sized to a dense square grid, and only ask the shared
+// thumbnail cache for a thumbnail at the cell's exact pixel size. Off-screen
+// requests are cancelled in didEndDisplayingCell and on reuse.
 
 #import "OPGridViewController+Private.h"
 
@@ -38,7 +38,7 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
     [cell configureWithAsset:asset];
     cell.showsSelection = self.selectMode;
     cell.selectedForAction = (self.selectMode && [self.selectedIDs containsObject:asset.localIdentifier]);
-    [cell loadThumbnailWithManager:OPThumbnailManager() targetSize:[self op_thumbnailTargetSize]];
+    [cell loadThumbnailWithPixelSize:[self op_thumbnailTargetSize]];
 
     __weak typeof(self) weakSelf = self;
     NSIndexPath *path = [indexPath copy];
@@ -69,7 +69,7 @@ referenceSizeForHeaderInSection:(NSInteger)section {
     (void)collectionViewLayout;
     if (section < 0 || (NSUInteger)section >= self.sections.count) return CGSizeZero;
     if (!self.sections[(NSUInteger)section].showsHeader) return CGSizeZero;
-    return CGSizeMake(collectionView.bounds.size.width, 40.0);
+    return CGSizeMake(collectionView.bounds.size.width, 42.0);
 }
 
 - (CGSize)collectionView:(UICollectionView *)collectionView
