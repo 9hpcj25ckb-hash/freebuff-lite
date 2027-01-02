@@ -2,18 +2,18 @@ name: Orbis Photos release
 
 # Manual only. This workflow does not run on push, so it never overlaps with
 # the iOS wrapper workflow (.github/workflows/ios.yml).
-# Pick the release tag in "Run workflow" (for example orbis-photos-v1.0).
+# Pick the release tag in "Run workflow" (for example orbis-photos-v1.0.1).
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to create or update (for example orbis-photos-v1.0)"
+        description: "Release tag to create or update (for example orbis-photos-v1.0.1)"
         required: true
-        default: "orbis-photos-v1.0"
+        default: "orbis-photos-v1.0.1"
       title:
         description: "Release title"
         required: true
-        default: "Orbis Photos v1.0.0 - Lightweight Photos for iPad"
+        default: "Orbis Photos v1.0.1 - SpringBoard launch fix and crash log"
 
 permissions:
   contents: write
@@ -26,7 +26,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Build Orbis Photos (xcrun clang + codesign)
+      - name: Install ldid (rootless signing)
+        run: |
+          set -euo pipefail
+          brew install ldid-procursus
+          ldid 2>&1 | head -3 || true
+
+      - name: Build Orbis Photos (xcrun clang + ldid)
         run: |
           set -euo pipefail
           python3 orbis-photos/tools/build_photos.py --toolchain xcrun --clean

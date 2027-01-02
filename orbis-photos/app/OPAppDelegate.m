@@ -8,12 +8,14 @@
 #import "OPAlbumsViewController.h"
 #import "OPGridViewController.h"
 #import "OPUtil.h"
+#import "OPDiag.h"
 
 @implementation OPAppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     (void)application;
     (void)launchOptions;
+    OPDiagLog(@"application:didFinishLaunching: start");
 
     // Remove files left over from an earlier share, so /tmp does not grow.
     OPCleanupShareTmp();
@@ -37,6 +39,7 @@
 
     self.window.rootViewController = tabs;
     [self.window makeKeyAndVisible];
+    OPDiagLog(@"application:didFinishLaunching: done");
     return YES;
 }
 

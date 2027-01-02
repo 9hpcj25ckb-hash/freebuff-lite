@@ -17,9 +17,9 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.0</string>
+  <string>1.0.1</string>
   <key>CFBundleVersion</key>
-  <string>1.0.0</string>
+  <string>1.0.1</string>
   <key>CFBundleSupportedPlatforms</key>
   <array>
     <string>iPhoneOS</string>
@@ -64,6 +64,8 @@
   </dict>
   <key>NSPhotoLibraryUsageDescription</key>
   <string>Orbis Photos needs access to show your photos and albums. It only uses the photos you view, favorite, share, or delete.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key>
+  <string>Orbis Photos needs permission to change photos when you favorite or delete them.</string>
   <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
   <true/>
 </dict>

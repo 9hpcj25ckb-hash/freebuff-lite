@@ -3,9 +3,14 @@
 
 #import <UIKit/UIKit.h>
 #import "OPAppDelegate.h"
+#import "OPDiag.h"
 
 int main(int argc, char *argv[]) {
     @autoreleasepool {
-        return UIApplicationMain(argc, argv, nil, NSStringFromClass([OPAppDelegate class]));
+        OPDiagInstallExceptionHandler();
+        OPDiagLog(@"main: start");
+        int result = UIApplicationMain(argc, argv, nil, NSStringFromClass([OPAppDelegate class]));
+        OPDiagLog(@"main: UIApplicationMain returned %d", result);
+        return result;
     }
 }
