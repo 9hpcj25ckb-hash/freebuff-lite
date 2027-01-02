@@ -33,7 +33,7 @@ def check_v12_sources(c, root):
                 "tweak/OrbisPhotos.plist", "tools/build_photos.py", "tools/validate_photos.py",
                 "tools/validate_photos_sources.py", "tools/validate_photos_v12.py"):
         c.check((root / rel).is_file(), "v1.2 file present: " + rel)
-    c.check((root / "VERSION").read_text(encoding="utf-8").strip() == "1.2.1", "VERSION is 1.2.1")
+    c.check((root / "VERSION").read_text(encoding="utf-8").strip() == "1.2.2", "VERSION is 1.2.2")
 
     grid = "".join(read_app(name) for name in (
         "OPGridViewController.m", "OPGridViewController+Header.m", "OPGridViewController+Setup.m",
