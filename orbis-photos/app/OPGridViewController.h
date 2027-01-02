@@ -32,6 +32,8 @@ typedef NS_ENUM(NSInteger, OPGridFilter) {
 
 // When YES, the search field gets focus as soon as the grid appears.
 @property (nonatomic, assign) BOOL autoFocusSearch;
+// Sidebar hide/show button shown at the left of the navigation bar (root grids only).
+@property (nonatomic, strong, nullable) UIBarButtonItem *sidebarToggleItem;
 
 - (void)focusSearch;
 // Stops search and editing before the grid is replaced.

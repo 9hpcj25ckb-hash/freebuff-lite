@@ -130,7 +130,8 @@
         self.navigationItem.rightBarButtonItems = @[self.doneItem];
     } else {
         self.navigationItem.title = self.screenTitle;
-        self.navigationItem.leftBarButtonItem = nil;
+        // Root grids get the sidebar toggle; pushed album grids keep the back button.
+        self.navigationItem.leftBarButtonItem = self.sidebarToggleItem;
         self.navigationItem.rightBarButtonItems = @[self.selectItem, self.sortItem];
     }
     self.navigationController.toolbarHidden = !self.selectMode;

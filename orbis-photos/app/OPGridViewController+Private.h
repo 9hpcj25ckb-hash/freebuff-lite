@@ -7,6 +7,10 @@
 #import "OPThumbnailCache.h"
 #import "OPStateView.h"
 #import "OPUtil.h"
+#import "OPPrefs.h"
+#import "OPCore.h"
+#import "OPShareSupport.h"
+#import "OPDragDropSupport.h"
 #import "OPViewerController.h"
 #import <PhotosUI/PhotosUI.h>
 
@@ -65,6 +69,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Layout
 @property (nonatomic, assign) CGFloat lastLayoutWidth;
+@property (nonatomic, assign) NSInteger lastColumnCount;
+@property (nonatomic, assign) NSInteger lastThumbQuality;
 
 @end
 
@@ -94,10 +100,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSString *)op_defaultHeaderTitle;
 - (CGFloat)op_cellSide;
 - (CGSize)op_thumbnailTargetSize;
+- (void)op_preferencesChanged:(nullable NSNotification *)note;
+- (void)op_prefetchAroundOffset:(CGPoint)offset;
 
 // Implemented in OPGridViewController+Selection.m and used by the main file.
 - (void)op_updateNavItems;
 - (void)op_activateIndexPath:(NSIndexPath *)indexPath;
+- (NSArray<PHAsset *> *)op_selectedAssets;
 
 // Implemented in OPGridViewController+Query.m and used by the main file.
 - (UIMenu *)op_sortMenu;

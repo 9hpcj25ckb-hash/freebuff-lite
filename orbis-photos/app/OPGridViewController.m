@@ -44,6 +44,8 @@
     _searchQuery = @"";
     _sortOldestFirst = NO;
     _selectedIDs = [NSMutableOrderedSet orderedSet];
+    _lastColumnCount = -1;
+    _lastThumbQuality = -1;
     return self;
 }
 
@@ -86,10 +88,19 @@
     [self op_setupNavItems];
     [self op_setupSearch];
 
+    self.lastColumnCount = OPColumnsForRequest((int)[OPPrefs gridColumns], self.view.bounds.size.width,
+                                               self.view.bounds.size.height);
+    self.lastThumbQuality = [OPPrefs thumbQuality];
+    [[OPThumbnailCache sharedCache] applyCacheLimitFromPrefs];
+
     [[PHPhotoLibrary sharedPhotoLibrary] registerChangeObserver:self];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(op_appWillEnterForeground:)
                                                  name:UIApplicationWillEnterForegroundNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(op_preferencesChanged:)
+                                                 name:OPPreferencesDidChangeNotification
                                                object:nil];
 
     [self op_refreshAccess];
@@ -161,9 +172,36 @@
     @try {
         if (self.searchController.active) self.searchController.active = NO;
         [self.searchController.searchBar resignFirstResponder];
+        [[OPThumbnailCache sharedCache] cancelPrefetch];
     } @catch (NSException *exception) {
         (void)exception;
     }
+}
+
+#pragma mark - Settings changes
+
+- (void)op_preferencesChanged:(NSNotification *)note {
+    (void)note;
+    [[OPThumbnailCache sharedCache] applyCacheLimitFromPrefs];
+    NSInteger desired = OPColumnsForRequest((int)[OPPrefs gridColumns], self.view.bounds.size.width,
+                                            self.view.bounds.size.height);
+    NSInteger quality = [OPPrefs thumbQuality];
+    if (desired == self.lastColumnCount && quality == self.lastThumbQuality) return;
+    BOOL qualityChanged = (quality != self.lastThumbQuality);
+    self.lastColumnCount = desired;
+    self.lastThumbQuality = quality;
+    if (qualityChanged) [[OPThumbnailCache sharedCache] clear];
+    // Force op_cellSide to use the collection view width and the new column count.
+    self.lastLayoutWidth = 0.0;
+    for (UICollectionViewCell *cell in [self.collectionView visibleCells]) {
+        if ([cell isKindOfClass:[OPAssetCell class]]) [(OPAssetCell *)cell cancelThumbnailRequest];
+    }
+    [self.flow invalidateLayout];
+    [self.collectionView reloadData];
+    [self.collectionView layoutIfNeeded];
+    [self op_updateHeaderTitle];
+    [self.view setNeedsLayout];
+    [self op_prefetchAroundOffset:self.collectionView.contentOffset];
 }
 
 #pragma mark - Access
@@ -243,14 +281,18 @@
 }
 
 - (CGFloat)op_cellSide {
-    CGFloat width = self.lastLayoutWidth > 0.0 ? self.lastLayoutWidth : self.collectionView.bounds.size.width;
+    CGFloat width = self.collectionView.bounds.size.width;
     if (width <= 0.0) width = self.view.bounds.size.width;
     if (width <= 0.0) width = 535.0; // iPad portrait next to the sidebar, before first layout
     CGFloat spacing = self.flow.minimumInteritemSpacing;
     CGFloat inset = self.flow.sectionInset.left + self.flow.sectionInset.right;
-    // Dense Photos-style grid: cells about 125-131 pt wide on a 9.7" iPad.
-    NSInteger columns = (NSInteger)floor((width - inset + spacing) / 124.0);
-    columns = MAX(2, MIN(10, columns));
+    // Auto (0) gives 4 columns in portrait and 6 in landscape; a fixed setting
+    // is honored as long as cells stay at least 64 pt wide.
+    NSInteger columns = OPColumnsForRequest((int)[OPPrefs gridColumns], self.view.bounds.size.width,
+                                            self.view.bounds.size.height);
+    NSInteger maxColumns = (NSInteger)floor((width - inset + spacing) / (64.0 + spacing));
+    if (maxColumns < 1) maxColumns = 1;
+    columns = MAX(1, MIN(columns, maxColumns));
     CGFloat side = floor((width - inset - spacing * (CGFloat)(columns - 1)) / (CGFloat)columns);
     return MAX(44.0, side);
 }

@@ -68,6 +68,11 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
     self.collectionView.showsVerticalScrollIndicator = YES;
     self.collectionView.indicatorStyle = UIScrollViewIndicatorStyleWhite;
     self.collectionView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAutomatic;
+    // Drag out to other apps or Orbis targets; the delegate methods live in
+    // OPGridViewController+DragDrop.m.
+    self.collectionView.dragInteractionEnabled = YES;
+    self.collectionView.dragDelegate = (id<UICollectionViewDragDelegate>)self;
+    [self.collectionView addInteraction:[[UIDropInteraction alloc] initWithDelegate:(id<UIDropInteractionDelegate>)self]];
     [self.collectionView registerClass:[OPAssetCell class] forCellWithReuseIdentifier:kOPAssetCellID];
     [self.collectionView registerClass:[OPDateHeaderView class]
             forSupplementaryViewOfKind:UICollectionElementKindSectionHeader
