@@ -5,14 +5,14 @@ Orbis Photos is a small, fast Photos app for Nirab's iPad. It is a separate comp
 | | |
 | --- | --- |
 | Device | iPad 6th generation (iPad7,6), iPadOS 17.7.10, rootless Dopamine, 2 GB RAM |
-| Package | `com.nirab.orbisphotos_1.2.1_iphoneos-arm64.deb` (`Architecture: iphoneos-arm64`) |
+| Package | `com.nirab.orbisphotos_1.2.2_iphoneos-arm64.deb` (`Architecture: iphoneos-arm64`) |
 | Bundle | `com.nirab.orbisphotos`, app name **Orbis Photos**, executable `OrbisPhotos` |
 | App path | `/var/jb/Applications/OrbisPhotos.app` |
 | Settings page | `/var/jb/Library/PreferenceBundles/OrbisPhotosPrefs.bundle` + `/var/jb/Library/PreferenceLoader/Preferences/OrbisPhotos.plist` |
 | Photos override | `/var/jb/Library/MobileSubstrate/DynamicLibraries/OrbisPhotos.dylib` + `OrbisPhotos.plist` |
 | Built with | Objective-C, UIKit, PhotoKit, Core Image (CPU renderer), Metal (Apple system frameworks only) |
 | License | GPL-3.0-or-later (`LICENSE`, `NOTICE`) |
-| State | Version 1.2.1: fixes the v1.2.0 Edit crash, drag and drop, compact lock UI, session lock choice, speed and macOS feel; keeps all v1.2.0 features. Compiled and statically checked; not yet tested on an iPad. |
+| State | Version 1.2.2: opens the editor without Core Image (plain photo first) and renders on demand through a CPU Quartz bitmap context; fixes the grid drag delegate selectors so long-press drag starts; keeps the confirmed compact lock UI and all v1.2 features. Compiled and statically checked; not yet tested on an iPad. |
 
 ## Features
 
@@ -44,7 +44,7 @@ Orbis Photos is a small, fast Photos app for Nirab's iPad. It is a separate comp
 - Secret is a salted SHA-256 hash in the Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`), never plain text; constant-time compare.
 - Wrong attempts add a delay: 5 tries → 1 min, 7 → 5 min, 9+ → 15 min (capped), with live countdown and disabled input.
 - One-time recovery code shown when the lock is set; only its hash is stored in the Keychain. Forgot flow accepts the recovery code, clears the lock, and explains how to reset.
-- No timed re-lock. After unlocking Hidden, leaving it and coming back in the same app session asks once: **Lock Again Now** (default) or **Keep Unlocked This Session** (remembered until the app closes). A new session always asks. Change lock and Remove lock verify the current secret first. True black lock screen; compact centered 3×3/4×4 pad (max 320/288 pt) and keypad. See "Changes in 1.2.1" below.
+- No timed re-lock. After unlocking Hidden, leaving it and coming back in the same app session asks once: **Lock Again Now** (default) or **Keep Unlocked This Session** (remembered until the app closes). A new session always asks. Change lock and Remove lock verify the current secret first. True black lock screen; compact centered 3×3/4×4 pad (max 320/288 pt) and keypad. See "Changes in 1.2.2" below.
 
 ### 5. Instant share sheet
 - Lazy `UIActivityItemProvider` subclasses: the share sheet opens immediately; each item is prepared off the main thread when the chosen activity asks (`-item`).
@@ -56,12 +56,12 @@ Orbis Photos is a small, fast Photos app for Nirab's iPad. It is a separate comp
 - **Adjust (15 sliders):** Exposure, Brilliance, Highlights, Shadows, Contrast, Brightness, Black Point, Saturation, Vibrance, Warmth, Tint, Sharpness, Definition, Vignette, Noise Reduction, plus **Auto** enhance (`CIAreaAverage`).
 - **Filters:** Original plus Photo Effect presets (Mono, Tonal, Noir, Fade, Chrome, Process, Transfer, Instant, Dramatic, Silvertone, Vivid, Vivid Warm, Vivid Cool, Dramatic Warm, Dramatic Cool, Mono Dramatic) with thumbnails.
 - **Crop:** drag handles, straighten ±45°, rotate 90°, flip horizontal, horizontal/vertical perspective, reset.
-- Previews render off the main thread on a shared CPU (software) `CIContext` with an RGBA8 working format, on one serial editor queue; only the latest request renders. The context is prewarmed on the main thread when the editor opens. The Edit button presents on the next main-queue turn with a double-presentation guard and logs milestones to `orbis-crash.log`.
-- **Save Changes:** non-destructive write-back (`PHContentEditingInput`/`PHContentEditingOutput` + `PHAdjustmentData`), original kept as a version. **Save as Copy:** new photo via `creationRequestForAssetFromImageAtFileURL:`, original untouched.
+- The editor opens without Core Image: `viewDidLoad` builds the UI step by step (each step logged) and shows the plain PhotoKit photo. On the first edit that needs a render, the editor makes one reusable 1024×1024 RGBA8 Quartz bitmap and a `CIContext` bound to it with `+[CIContext contextWithCGContext:options:]` (CPU/Quartz; `kCIContextUseSoftwareRenderer` is macOS-only). Created lazily on the editor's serial render queue, never on main, never during open. Only the latest request renders; a default model shows the plain photo again. The Edit button presents on the next main-queue turn with a double-presentation guard and logs milestones to `orbis-crash.log`.
+- **Save Changes:** non-destructive write-back (`PHContentEditingInput`/`PHContentEditingOutput` + `PHAdjustmentData`), original kept as a version. **Save as Copy:** new photo via `creationRequestForAssetFromImageAtFileURL:`, original untouched. Saving renders the full-size image into its own Quartz bitmap through `contextWithCGContext:` and writes JPEG with ImageIO (`CGImageDestinationCreateWithURL`).
 - Approximations: Brilliance and Definition use Core Image composites; positive Highlights is clamped/blended (no negative-highlight local tone map); Noise Reduction is a light `CINoiseReduction`.
 
 ### 7. Drag and drop
-- Long-press a photo in the grid to drag it; in Select mode the whole selection drags together (`itemsForBeginningSession` + `itemsForAddingToSession`). The grid uses native cell selection (no custom tap recognizer), so the long press is free to start the drag; cells ignore UIKit's selection dimming.
+- Long-press a photo in the grid to drag it; in Select mode the whole selection drags together. The grid uses UIKit's collection-view drag (`dragInteractionEnabled = YES` + `dragDelegate`) with the real SDK selectors `collectionView:itemsForBeginningDragSession:atIndexPath:` and `collectionView:itemsForAddingToDragSession:atIndexPath:point:` (v1.2.1 used the wrong selector names, so no session ever started). Native cell selection is kept (no custom tap recognizer) and cells ignore UIKit's selection dimming.
 - Items use lazy `NSItemProvider` file representations (JPEG / PNG / MOV via `OPAssetExporter`) so they drop into other apps (Files, Photos, Messages, Split View / Slide Over).
 - Drops inside Orbis: Favorites sidebar row and album row, Favorites grid, and user album rows/grids (`PHAssetCollectionChangeRequest`), with drop highlights.
 - Simplification: internal drops go to Favorites and your own albums only; smart albums and views without a mutable PhotoKit collection are not drop targets.
@@ -73,10 +73,12 @@ Orbis Photos is a small, fast Photos app for Nirab's iPad. It is a separate comp
 - Share sheet opens before any export work; full-size decode/export, editor preview rendering and saving run on background queues.
 - Preferences are cached per process (reloaded on app foreground and when Settings opens); thumbnail/viewer request options are built once; grid reloads do not force a synchronous layout pass; the sidebar slides in without a pre-layout stall; launch temp cleanup runs off the main thread.
 
-### Changes in 1.2.1 (fixes for the v1.2.0 device test)
-- **Edit crash:** CPU Core Image context prewarmed on main, all editor Core Image work on one serial background queue with defensive guards and diagnostics (no Metal on background threads).
-- **Drag and drop:** removed the custom grid tap recognizer that blocked the drag long press; native selection + cells that ignore system selection states.
-- **Compact lock UI:** smaller centered pattern pad (320 pt 3×3, 288 pt 4×4), smaller dots/lines, compact keypad and alphanumeric field.
+### Changes in 1.2.2 (fixes for the v1.2.1 device test)
+- **Edit crash on open:** the editor does not touch Core Image in `viewDidLoad`. It shows the plain PhotoKit photo first. The v1.2.1 "CPU" context was really a GPU context (the software-renderer option is macOS-only per the iOS SDK header). Now the shared surface is a CPU Quartz bitmap with a `CIContext` from `+contextWithCGContext:options:`, made lazily on the serial render queue only when an edit needs it. `createCGImage:`, `writeJPEGRepresentationOfImage:` and `contextWithMTLDevice:` are not used; saving uses ImageIO. Every setup step logs (`editor vdl 1..10`, `editor op_loadPreview ...`, `editor context: creating/ready/unavailable`) and `viewDidLoad` is wrapped in `@try/@catch`.
+- **Drag and drop:** fixed the `UICollectionViewDragDelegate` selector names (`itemsForBeginningDragSession:atIndexPath:` and `itemsForAddingToDragSession:atIndexPath:point:`); the old wrong names meant UIKit never started a drag session. Added logs: `grid drag: begin with N item(s)`, `grid drag: session willBegin with N item(s)`, `grid drag: add touch -> N item(s)`, `grid drag: didLift and session ended`, `grid drop: performDrop with N item(s)`.
+
+### Changes from 1.2.1 (kept)
+- **Compact lock UI (confirmed fixed, untouched in 1.2.2):** smaller centered pattern pad (320 pt 3×3, 288 pt 4×4), smaller dots/lines, compact keypad and alphanumeric field.
 - **Hidden lock:** timed re-lock removed; same-session return asks "Lock Again Now" or "Keep Unlocked This Session" once, remembered for the session; new session always asks.
 - **Speed and macOS feel:** cached prefs, lighter reloads, hover/pointer states, translucent viewer bars, hairlines, quieter toolbar/pill styling, consistent radii — still pitch black and light on RAM.
 
@@ -104,7 +106,7 @@ Orbis Photos is a small, fast Photos app for Nirab's iPad. It is a separate comp
 ## Install
 
 ### Filza (recommended, does not need a repo)
-1. Download `com.nirab.orbisphotos_1.2.1_iphoneos-arm64.deb` from the release page (or copy it with SSH/SFTP).
+1. Download `com.nirab.orbisphotos_1.2.2_iphoneos-arm64.deb` from the release page (or copy it with SSH/SFTP).
 2. Open it in Filza and tap **Install**. The postinst runs `/var/jb/usr/bin/uicache -p /var/jb/Applications/OrbisPhotos.app`.
 3. **Respring once** (or reboot userspace) so PreferenceLoader shows **Orbis Photos** in Settings and the SpringBoard tweak loads.
 4. Open **Orbis Photos** and allow Photos access.
@@ -112,8 +114,8 @@ Orbis Photos is a small, fast Photos app for Nirab's iPad. It is a separate comp
 Terminal alternative:
 
 ```sh
-scp com.nirab.orbisphotos_1.2.1_iphoneos-arm64.deb root@<ipad-ip>:/var/mobile/
-ssh root@<ipad-ip> '/var/jb/usr/bin/dpkg -i /var/mobile/com.nirab.orbisphotos_1.2.1_iphoneos-arm64.deb'
+scp com.nirab.orbisphotos_1.2.2_iphoneos-arm64.deb root@<ipad-ip>:/var/mobile/
+ssh root@<ipad-ip> '/var/jb/usr/bin/dpkg -i /var/mobile/com.nirab.orbisphotos_1.2.2_iphoneos-arm64.deb'
 ```
 
 ### Updates, removal and permissions
@@ -123,13 +125,13 @@ ssh root@<ipad-ip> '/var/jb/usr/bin/dpkg -i /var/mobile/com.nirab.orbisphotos_1.
 ## Build
 
 ### Release (GitHub Actions, macOS)
-Actions → **Orbis Photos release** → Run workflow. Inputs: `tag` (default `orbis-photos-v1.2.1`) and `title`. The workflow compiles and runs `tests/test_core.c` (64 checks), checks out the repo and installs `ldid-procursus`, runs `python3 orbis-photos/tools/build_photos.py --toolchain xcrun --clean` on `macos-15` (app + prefs bundle + tweak, then `ldid` signing), runs `validate_photos.py`, then creates or updates the release with `--latest=false` and uploads the `.deb`. The workflow is manual only, so it never overlaps with `ios.yml`.
+Actions → **Orbis Photos release** → Run workflow. Inputs: `tag` (default `orbis-photos-v1.2.2`) and `title`. The workflow compiles and runs `tests/test_core.c` (64 checks), checks out the repo and installs `ldid-procursus`, runs `python3 orbis-photos/tools/build_photos.py --toolchain xcrun --clean` on `macos-15` (app + prefs bundle + tweak, then `ldid` signing), runs `validate_photos.py`, then creates or updates the release with `--latest=false` and uploads the `.deb`. The workflow is manual only, so it never overlaps with `ios.yml`.
 
 ### Local check build (Linux, Zig)
 ```sh
 python3 orbis-photos/tools/build_photos.py --toolchain zig
 python3 orbis-photos/tools/validate_photos.py \
-  orbis-photos/dist/com.nirab.orbisphotos_1.2.1_iphoneos-arm64.deb
+  orbis-photos/dist/com.nirab.orbisphotos_1.2.2_iphoneos-arm64.deb
 ```
 Needs the local toolchain in `orbis-photos/.toolchain` (`zig-bin`, `ldid`, `sdks/iPhoneOS16.5.sdk`), which is not committed. Local builds are for compile/package checks only; the release binary comes from the macOS workflow and is not byte-identical.
 
@@ -156,7 +158,7 @@ Edit `orbis-photos/VERSION` only. It is written into the app and prefs Info.plis
 | `tweak/OPSpringBoardTweak.m` (+Part2.inc), `OrbisPhotos.plist` | SpringBoard Photos override tweak (runtime hooks, BuffyAsk-aware) |
 | `packaging/control`, `postinst`, `postrm`, `entitlements.plist` | Package metadata, scripts, rootless + Keychain entitlements |
 | `tools/build_photos.py`, `mkdeb.py`, `make_icon.py`, `validate_photos*.py` | Build (zig/xcrun) for app/prefs/tweak/.deb, packer, icon generator, validators |
-| `LICENSE`, `NOTICE`, `VERSION` | GPL-3.0-or-later text, credit, version (1.2.1) |
+| `LICENSE`, `NOTICE`, `VERSION` | GPL-3.0-or-later text, credit, version (1.2.2) |
 
 ## What was checked, and what was not
 
@@ -164,17 +166,17 @@ Checked locally (Linux, Zig + ldid + pure-Python packer):
 - all app sources compile to an arm64 Mach-O with no errors and no warnings from our files; prefs bundle and tweak compile and are signed with their identifiers;
 - `tests/test_core.c`: 64 checks, 0 failed;
 - ldid signs the app with identifier `com.nirab.orbisphotos`, the rootless entitlements, plus `application-identifier` and `keychain-access-groups`; no `_CodeSignature` folder;
-- the `.deb` has the expected control fields, payload paths, md5sums, app plist with `orbisphotos://` URL scheme, icons, Mach-O checks for app/prefs/tweak, PreferenceLoader plist, tweak filter, and the validator (confirms every v1.2 and v1.2.1 feature marker in the sources);
+- the `.deb` has the expected control fields, payload paths, md5sums, app plist with `orbisphotos://` URL scheme, icons, Mach-O checks for app/prefs/tweak, PreferenceLoader plist, tweak filter, and the validator (confirms every v1.2, v1.2.1 and v1.2.2 feature marker in the sources);
 - `dpkg-deb` reads the package (`-I`, `-c`, `-x`).
 
-Not yet tested on an iPad (version 1.2.1):
+Not yet tested on an iPad (version 1.2.2):
 - install, respring, Settings app page loading, PreferenceLoader icon and live preference changes;
 - SpringBoard Photos override (with and without BuffyAsk), and the safety/cooldown/fallback paths;
 - Hidden lock setup, unlock, wrong attempts, delays, the same-session Lock Again Now / Keep Unlocked This Session question, new-session re-lock, recovery, change and remove, and Keychain behavior;
 - sidebar toggle button, gestures, persistence, gear sheet and rotation;
 - share sheet speed with 30+ photos, export sizes, video export, temp cleanup;
-- editor opening from the viewer (the v1.2.0 crash), preview smoothness, all 15 adjustments, filters, crop/straighten/perspective, auto enhance, Save Changes and Save as Copy;
-- drag and drop: long press lift, drop to other apps, Favorites sidebar row, Favorites grid, user album rows/grids, multi-select drag;
+- editor opening from the viewer (the v1.2.0/v1.2.1 crash), CPU Core Image context creation on the device, live preview for all 15 adjustments, filters/thumbnails, crop/straighten/perspective, auto enhance, Save Changes and Save as Copy, and the new step logs;
+- drag and drop: long press lift and `grid drag:` log lines, drop to other apps, Favorites sidebar row, Favorites grid, user album rows/grids, multi-select drag and adding selected photos to a drag;
 - scroll smoothness, prefetch behavior, cache limit changes, memory use on the 2 GB iPad;
 - every v1.1 feature (sidebar rows, headers, viewer, albums, search, limited access).
 
