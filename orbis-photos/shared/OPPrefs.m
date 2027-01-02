@@ -24,10 +24,24 @@ NSString * const OPKeyShareMaxDimension = @"shareMaxDimension";
 @implementation OPPrefs
 
 + (NSUserDefaults *)freshDefaults {
-    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:[NSString stringWithUTF8String:OP_SUITE_NAME]];
-    if (!defaults) defaults = [NSUserDefaults standardUserDefaults];
-    [defaults synchronize];
+    // One suite instance per process, created once. Reading no longer creates
+    // a new NSUserDefaults and synchronizes on every thumbnail request; call
+    // reloadFromDisk (app foreground, settings open) to pull external writes.
+    static NSUserDefaults *defaults;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        defaults = [[NSUserDefaults alloc] initWithSuiteName:[NSString stringWithUTF8String:OP_SUITE_NAME]];
+        if (!defaults) defaults = [NSUserDefaults standardUserDefaults];
+    });
     return defaults;
+}
+
++ (void)reloadFromDisk {
+    @try {
+        [[self freshDefaults] synchronize];
+    } @catch (NSException *exception) {
+        (void)exception;
+    }
 }
 
 + (BOOL)boolForKey:(NSString *)key defaultValue:(BOOL)defaultValue {
@@ -126,19 +140,19 @@ NSString * const OPKeyShareMaxDimension = @"shareMaxDimension";
 
 + (BOOL)lockEnabled { return [self boolForKey:OPKeyLockEnabled defaultValue:NO]; }
 + (void)setLockEnabled:(BOOL)enabled { [self setBool:enabled forKey:OPKeyLockEnabled]; }
-
++
 + (NSInteger)lockMode { return [self integerForKey:OPKeyLockMode defaultValue:1]; }
 + (void)setLockMode:(NSInteger)mode { [self setInteger:mode forKey:OPKeyLockMode]; }
-
++
 + (NSInteger)lockPatternGrid {
     NSInteger grid = [self integerForKey:OPKeyLockPatternGrid defaultValue:3];
     return (grid == 4) ? 4 : 3;
 }
 + (void)setLockPatternGrid:(NSInteger)grid { [self setInteger:(grid == 4 ? 4 : 3) forKey:OPKeyLockPatternGrid]; }
-
++
 + (BOOL)lockPassAlnum { return [self boolForKey:OPKeyLockPassAlnum defaultValue:NO]; }
 + (void)setLockPassAlnum:(BOOL)alnum { [self setBool:alnum forKey:OPKeyLockPassAlnum]; }
-
++
 + (NSInteger)lockPassLength {
     NSInteger length = [self integerForKey:OPKeyLockPassLength defaultValue:6];
     if (length < 4) length = 4;
@@ -146,7 +160,7 @@ NSString * const OPKeyShareMaxDimension = @"shareMaxDimension";
     return length;
 }
 + (void)setLockPassLength:(NSInteger)length { [self setInteger:length forKey:OPKeyLockPassLength]; }
-
++
 + (NSInteger)lockGraceSeconds {
     NSInteger seconds = [self integerForKey:OPKeyLockGraceSeconds defaultValue:OP_LOCK_GRACE_DEFAULT];
     if (seconds < 0) seconds = 0;
@@ -154,27 +168,27 @@ NSString * const OPKeyShareMaxDimension = @"shareMaxDimension";
     return seconds;
 }
 + (void)setLockGraceSeconds:(NSInteger)seconds { [self setInteger:seconds forKey:OPKeyLockGraceSeconds]; }
-
++
 + (NSInteger)lockFailCount {
     NSInteger count = [self integerForKey:OPKeyLockFailCount defaultValue:0];
     return count < 0 ? 0 : count;
 }
 + (void)setLockFailCount:(NSInteger)count { [self setInteger:count forKey:OPKeyLockFailCount]; }
-
++
 + (double)lockBlockedUntil { return [self doubleForKey:OPKeyLockBlockedUntil defaultValue:0.0]; }
 + (void)setLockBlockedUntil:(double)timestamp { [self setDouble:timestamp forKey:OPKeyLockBlockedUntil]; }
-
++
 + (NSInteger)thumbQuality { return OPThumbQualityClamped((int)[self integerForKey:OPKeyThumbQuality defaultValue:0]); }
 + (void)setThumbQuality:(NSInteger)quality { [self setInteger:quality forKey:OPKeyThumbQuality]; }
-
++
 + (NSInteger)cacheMB { return OPCacheMBClamped((int)[self integerForKey:OPKeyCacheMB defaultValue:48]); }
 + (void)setCacheMB:(NSInteger)megabytes {
     [self setInteger:(NSInteger)OPCacheMBClamped((int)megabytes) forKey:OPKeyCacheMB];
 }
-
++
 + (NSInteger)shareMaxDimension {
     return OPShareMaxDimension((int)[self integerForKey:OPKeyShareMaxDimension defaultValue:OP_SHARE_DEFAULT_MAX_DIMENSION]);
 }
 + (void)setShareMaxDimension:(NSInteger)pixels { [self setInteger:pixels forKey:OPKeyShareMaxDimension]; }
-
++
 @end

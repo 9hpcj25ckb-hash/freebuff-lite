@@ -159,7 +159,7 @@ static UIImage *OPPrefsApplicationIcon(NSString *bundleID, NSString *name) {
 - (void)op_buildGridSection;
 - (void)op_buildOverrideSection;
 - (void)op_buildLockSection;
-- (void)op_buildTimingSection;
+- (void)op_buildLockBehaviorSection;
 - (void)op_buildThumbnailsSection;
 - (void)op_buildSharingSection;
 - (void)op_buildAboutSection;
