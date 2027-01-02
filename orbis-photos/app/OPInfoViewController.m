@@ -26,18 +26,22 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor systemGroupedBackgroundColor];
+    self.view.backgroundColor = [UIColor blackColor];
     self.navigationItem.rightBarButtonItem =
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
                                                        target:self
                                                        action:@selector(op_doneTapped)];
 
-    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
     self.tableView.dataSource = self;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 46.0;
     self.tableView.allowsSelection = NO;
+    self.tableView.backgroundColor = [UIColor blackColor];
+    self.tableView.separatorColor = OPHairlineColor();
+    self.tableView.separatorInset = UIEdgeInsetsMake(0.0, 16.0, 0.0, 0.0);
+    self.tableView.sectionHeaderTopPadding = 0.0;
     [self.view addSubview:self.tableView];
 
     UILayoutGuide *guide = self.view.safeAreaLayoutGuide;
@@ -144,17 +148,29 @@
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:cellID];
     }
+    cell.backgroundColor = [UIColor blackColor];
+    cell.contentView.backgroundColor = [UIColor blackColor];
     NSArray<NSString *> *row = self.sections[(NSUInteger)indexPath.section][(NSUInteger)indexPath.row];
     cell.textLabel.text = row[0];
     cell.textLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
-    cell.textLabel.textColor = [UIColor labelColor];
+    cell.textLabel.textColor = [UIColor whiteColor];
     cell.detailTextLabel.text = row[1];
     cell.detailTextLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightRegular];
-    cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+    cell.detailTextLabel.textColor = OPMutedTextColor();
     cell.detailTextLabel.numberOfLines = 0;
     cell.detailTextLabel.lineBreakMode = NSLineBreakByCharWrapping;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     return cell;
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section {
+    (void)tableView;
+    (void)section;
+    if (![view isKindOfClass:[UITableViewHeaderFooterView class]]) return;
+    UITableViewHeaderFooterView *header = (UITableViewHeaderFooterView *)view;
+    header.contentView.backgroundColor = [UIColor blackColor];
+    header.textLabel.textColor = [UIColor colorWithWhite:0.55 alpha:1.0];
+    header.textLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
 }
 
 @end

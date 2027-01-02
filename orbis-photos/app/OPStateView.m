@@ -2,6 +2,7 @@
 // Orbis Photos - centered loading / message state view.
 
 #import "OPStateView.h"
+#import "OPUtil.h"
 
 @interface OPStateView ()
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
@@ -14,10 +15,10 @@
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (!self) return nil;
-    self.backgroundColor = [UIColor systemBackgroundColor];
+    self.backgroundColor = [UIColor blackColor];
 
     _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    _spinner.color = [UIColor secondaryLabelColor];
+    _spinner.color = OPMutedTextColor();
     _spinner.translatesAutoresizingMaskIntoConstraints = NO;
 
     _label = [UILabel new];
@@ -25,7 +26,7 @@
     _label.textAlignment = NSTextAlignmentCenter;
     _label.numberOfLines = 0;
     _label.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightRegular];
-    _label.textColor = [UIColor secondaryLabelColor];
+    _label.textColor = OPMutedTextColor();
 
     _button = [UIButton buttonWithType:UIButtonTypeSystem];
     _button.translatesAutoresizingMaskIntoConstraints = NO;
