@@ -17,9 +17,18 @@
     if (!self.allowed) return;
     PHFetchOptions *options = [PHFetchOptions new];
     options.sortDescriptors = @[[NSSortDescriptor sortDescriptorWithKey:@"creationDate" ascending:NO]];
-    PHFetchResult<PHAsset *> *result = self.assetCollection
-        ? [PHAsset fetchAssetsInAssetCollection:self.assetCollection options:options]
-        : [PHAsset fetchAssetsWithOptions:options];
+    PHFetchResult<PHAsset *> *result = nil;
+    if (self.assetCollection) {
+        result = [PHAsset fetchAssetsInAssetCollection:self.assetCollection options:options];
+    } else if (self.smartAlbumSubtype != 0) {
+        PHAssetCollection *smart =
+            [PHAssetCollection fetchAssetCollectionsWithType:PHAssetCollectionTypeSmartAlbum
+                                                     subtype:(PHAssetCollectionSubtype)self.smartAlbumSubtype
+                                                     options:nil].firstObject;
+        if (smart) result = [PHAsset fetchAssetsInAssetCollection:smart options:options];
+    } else {
+        result = [PHAsset fetchAssetsWithOptions:options];
+    }
     self.fetchResult = result;
     [self op_enumerateFetchResult:result];
 }
@@ -30,13 +39,19 @@
         self.loading = YES;
         [self op_updateState];
     }
+    OPGridFilter filter = self.gridFilter;
+    BOOL locationOnly = (filter == OPGridFilterWithLocation);
+    BOOL favoritesOnly = (filter == OPGridFilterFavorites);
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSMutableArray<PHAsset *> *assets = [NSMutableArray arrayWithCapacity:result.count];
+        NSUInteger capacity = result ? MIN(result.count, (NSUInteger)4096) : 0;
+        NSMutableArray<PHAsset *> *assets = [NSMutableArray arrayWithCapacity:capacity];
         @autoreleasepool {
             [result enumerateObjectsUsingBlock:^(PHAsset *asset, NSUInteger idx, BOOL *stop) {
                 (void)idx;
                 (void)stop;
+                if (locationOnly && asset.location == nil) return;
+                if (favoritesOnly && !asset.isFavorite) return;
                 [assets addObject:asset];
             }];
         }
@@ -88,16 +103,18 @@
 }
 
 - (void)op_buildSections {
-    self.sections = OPBuildDisplaySections(self.flatAssets, self.groupByDate);
+    self.sections = OPBuildDisplaySections(self.flatAssets, self.viewMode);
 }
 
 - (void)op_reload {
-    [self op_stopCaching];
+    for (UICollectionViewCell *cell in [self.collectionView visibleCells]) {
+        if ([cell isKindOfClass:[OPAssetCell class]]) [(OPAssetCell *)cell cancelThumbnailRequest];
+    }
     [self.collectionView reloadData];
     [self.collectionView layoutIfNeeded];
-    [self op_updateCaching];
     if (self.selectMode) [self op_selectionChanged];
     [self op_updateState];
+    [self op_updateHeaderTitle];
 }
 
 - (void)op_scrollToTop {
@@ -124,7 +141,7 @@
         } else if (self.searchQuery.length > 0) {
             [self.stateView showMessage:@"No Results\nTry a year, a month, or a type like video or favorite."
                              buttonTitle:nil];
-        } else if (self.assetCollection) {
+        } else if (self.assetCollection || self.smartAlbumSubtype != 0) {
             [self.stateView showMessage:@"No Photos\nThis album is empty." buttonTitle:nil];
         } else if (self.limited) {
             [self.stateView showMessage:@"No Photos Selected\nChoose photos to show in Orbis Photos."

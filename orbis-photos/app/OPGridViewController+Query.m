@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Orbis Photos - grid search and sort/group controls.
+// Orbis Photos - grid search and sort controls.
 // Filtering runs on a background queue; the UI updates on the main queue.
+// Grouping (Years/Months/Days/All Photos) lives in the grid header.
 
 #import "OPGridViewController+Private.h"
 
@@ -51,7 +52,7 @@
     });
 }
 
-#pragma mark - Sort and grouping
+#pragma mark - Sort
 
 - (UIMenu *)op_sortMenu {
     __weak typeof(self) weakSelf = self;
@@ -73,20 +74,7 @@
     }];
     oldest.state = self.sortOldestFirst ? UIMenuElementStateOn : UIMenuElementStateOff;
 
-    UIAction *group = [UIAction actionWithTitle:@"Group by Date" image:nil identifier:nil handler:^(__kindof UIAction *action) {
-        (void)action;
-        OPGridViewController *strongSelf = weakSelf;
-        if (!strongSelf) return;
-        strongSelf.groupByDate = !strongSelf.groupByDate;
-        [strongSelf op_sortMenu];
-        if (strongSelf.selectMode) [strongSelf op_exitSelectMode];
-        [strongSelf op_buildSections];
-        [strongSelf op_reload];
-        [strongSelf op_scrollToTop];
-    }];
-    group.state = self.groupByDate ? UIMenuElementStateOn : UIMenuElementStateOff;
-
-    return [UIMenu menuWithTitle:@"" children:@[newest, oldest, group]];
+    return [UIMenu menuWithTitle:@"" children:@[newest, oldest]];
 }
 
 - (void)op_sortPreferenceChanged {
