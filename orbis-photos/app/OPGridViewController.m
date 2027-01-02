@@ -130,7 +130,7 @@
     CGFloat viewWidth = self.view.bounds.size.width;
     self.dateTitleLabel.frame = CGRectMake(14.0, 4.0, MAX(0.0, viewWidth - 28.0), 38.0);
     CGFloat controlWidth = MIN(360.0, MAX(0.0, viewWidth - 28.0));
-    self.viewModeControl.frame = CGRectMake(14.0, 46.0, controlWidth, 32.0);
+    self.viewModeControl.frame = CGRectMake(14.0, 45.0, controlWidth, 28.0);
 
     CGFloat width = self.collectionView.bounds.size.width;
     if (width <= 0.0 || fabs(width - self.lastLayoutWidth) <= 0.5) return;
@@ -139,9 +139,10 @@
     [self.flow invalidateLayout];
     if (!firstLayout && self.sections.count > 0) {
         // New cell size means new thumbnail pixel size: reload visible cells.
+        // Layout happens on the next pass (no synchronous layoutIfNeeded), so
+        // opening or hiding the sidebar does not stall the animation.
         [self.collectionView reloadData];
     }
-    [self.collectionView layoutIfNeeded];
     [self op_updateHeaderTitle];
 }
 
@@ -197,9 +198,6 @@
         if ([cell isKindOfClass:[OPAssetCell class]]) [(OPAssetCell *)cell cancelThumbnailRequest];
     }
     [self.flow invalidateLayout];
-    [self.collectionView reloadData];
-    [self.collectionView layoutIfNeeded];
-    [self op_updateHeaderTitle];
     [self.view setNeedsLayout];
     [self op_prefetchAroundOffset:self.collectionView.contentOffset];
 }

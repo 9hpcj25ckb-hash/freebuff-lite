@@ -7,6 +7,7 @@
 // album) favorite the photos; drops onto a user album grid add them to it.
 
 #import "OPGridViewController+Private.h"
+#import "OPDiag.h"
 
 @interface OPGridViewController (OPDragDrop) <UICollectionViewDragDelegate, UIDropInteractionDelegate>
 @end
@@ -29,7 +30,9 @@
                             atIndexPath:(NSIndexPath *)indexPath {
     (void)collectionView;
     (void)session;
-    return [self op_dragItemsForIndexPath:indexPath];
+    NSArray<UIDragItem *> *items = [self op_dragItemsForIndexPath:indexPath];
+    OPDiagLog(@"grid drag: begin with %lu item(s)", (unsigned long)items.count);
+    return items;
 }
 
 - (NSArray<UIDragItem *> *)collectionView:(UICollectionView *)collectionView
@@ -40,17 +43,28 @@
     if (!indexPath) return @[];
     PHAsset *asset = [self op_assetAtIndexPath:indexPath];
     if (!asset) return @[];
-    for (UIDragItem *existing in session.items) {
-        if ([existing.localObject isEqual:asset.localIdentifier]) return @[];
+    // In Select mode, adding one selected photo adds every other selected one.
+    NSArray<PHAsset *> *candidates = @[asset];
+    if (self.selectMode && [self.selectedIDs containsObject:asset.localIdentifier]) {
+        candidates = [self op_selectedAssets];
     }
-    return OPDragItemsForAssets(@[asset]);
+    NSMutableArray<UIDragItem *> *items = [NSMutableArray array];
+    for (PHAsset *candidate in candidates) {
+        BOOL already = NO;
+        for (UIDragItem *existing in session.items) {
+            if ([existing.localObject isEqual:candidate.localIdentifier]) { already = YES; break; }
+        }
+        if (!already) [items addObjectsFromArray:OPDragItemsForAssets(@[candidate])];
+    }
+    return items;
 }
 
 - (BOOL)collectionView:(UICollectionView *)collectionView
     dragSessionAllowsMoveOperation:(id<UIDragSession>)session {
     (void)collectionView;
     (void)session;
-    return YES;
+    // Drags copy photos out to other apps; the originals stay in the library.
+    return NO;
 }
 
 #pragma mark - Drop destination
