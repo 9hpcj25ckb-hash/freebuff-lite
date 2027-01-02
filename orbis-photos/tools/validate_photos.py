@@ -2,18 +2,20 @@
 """Validate the Orbis Photos .deb and its sources. Pure Python 3 stdlib.
 
 Checks the package structure, control fields, scripts, payload paths, app
-Info.plist, icons, Mach-O executable, md5sums, and the low-memory rules in
-the source (grid never requests full-size data).
+Info.plist, icons, Mach-O executable, md5sums, and the source rules in
+validate_photos_sources.py.
 """
 import argparse
 import hashlib
 import io
-import os
 import plistlib
 import struct
 import sys
 import tarfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from validate_photos_sources import check_sources  # noqa: E402
 
 BUNDLE_ID = "com.nirab.orbisphotos"
 APP_NAME = "OrbisPhotos"
@@ -34,7 +36,6 @@ ORIENTATIONS = [
     "UIInterfaceOrientationLandscapeLeft",
     "UIInterfaceOrientationLandscapeRight",
 ]
-FRAMEWORK_DIR = "/System/Library/Frameworks/"
 LIB_DIRS = ("/usr/lib/", "/System/Library/Frameworks/", "/System/Library/PrivateFrameworks/")
 
 
@@ -155,106 +156,6 @@ def check_macho(c, exe_entry):
                 "com.apple.private.security.storage.AppDataContainers"):
         c.check(data.find(key.encode("ascii")) >= 0, "embedded entitlement: " + key)
     return dylibs
-
-
-def check_sources(c, root):
-    app = root / "app"
-    for name in ("OPGridViewController.m", "OPGridViewController+Private.h", "OPGridViewController+DataSource.m",
-                 "OPGridViewController+Loading.m", "OPGridViewController+Query.m", "OPGridViewController+Selection.m",
-                 "OPViewerController+Private.h", "OPViewerController+Chrome.m",
-                 "OPViewerController+Video.m", "OPAlbumsSupport.h", "OPAlbumsSupport.m",
-                 "OPGridSupport.h", "OPGridSupport.m",
-                 "OPThumbnailWindow.h", "OPThumbnailWindow.m", "OPAssetCell.m", "OPViewerCell.m",
-                 "OPViewerController.m", "OPUtil.m", "OPInfoViewController.m", "OPAlbumsViewController.m",
-                 "OPStateView.m", "OPAppDelegate.m", "OPAppDelegate.h", "OPGridViewController.h",
-                 "OPDiag.h", "OPDiag.m"):
-        c.check((app / name).is_file(), "source present: " + name)
-
-    def read_app(name):
-        return (app / name).read_text(encoding="utf-8")
-
-    grid = ""
-    for name in ("OPGridViewController.m", "OPGridViewController+DataSource.m", "OPGridViewController+Loading.m",
-                 "OPGridViewController+Query.m", "OPGridViewController+Selection.m", "OPGridSupport.m",
-                 "OPThumbnailWindow.m"):
-        grid += read_app(name)
-    cell = read_app("OPAssetCell.m")
-    viewer_all = (read_app("OPViewerController.m") + read_app("OPViewerController+Video.m")
-                  + read_app("OPViewerCell.m"))
-    util = read_app("OPUtil.m")
-    albums = read_app("OPAlbumsViewController.m") + read_app("OPAlbumsSupport.m")
-    info = read_app("OPInfoViewController.m")
-
-    # Low-memory rules for the grid.
-    c.check("PHImageManager defaultManager" not in grid, "grid does not use PHImageManager.defaultManager")
-    c.check("PHImageManager defaultManager" not in cell, "grid cell does not use PHImageManager.defaultManager")
-    c.check("PHCachingImageManager" not in viewer_all, "viewer does not use the grid caching manager")
-    c.check("PHImageManager defaultManager" in viewer_all, "viewer uses PHImageManager.defaultManager")
-    c.check("requestImageDataAndOrientationForAsset" not in grid
-            and "requestImageDataAndOrientationForAsset" not in cell,
-            "grid and cell never request full image data")
-    c.check("deliveryMode = PHImageRequestOptionsDeliveryModeFastFormat" in util
-            and "resizeMode = PHImageRequestOptionsResizeModeExact" in util,
-            "grid options use FastFormat + Exact (one right-sized thumbnail)")
-    c.check("OPGridImageOptions()" in cell and "PHImageContentModeAspectFill" in cell,
-            "grid cell requests an aspect-fill thumbnail with OPGridImageOptions")
-    c.check("loadThumbnailWithManager" in grid and "targetSize:[self op_thumbnailTargetSize]" in grid,
-            "grid passes the cell pixel target size")
-    c.check("startCachingImagesForAssets" in grid and "stopCachingImagesForAssets" in grid,
-            "grid uses a bounded caching window")
-    c.check("cancelThumbnailRequest" in cell and "didEndDisplayingCell" in grid,
-            "grid cancels thumbnail work on reuse and off-screen")
-    c.check("viewWillDisappear" in grid and "op_stopCaching" in grid,
-            "grid stops thumbnail caching when covered")
-    c.check("OPFilterAssets" in grid and "OPBuildDisplaySections" in grid,
-            "grid search filter and day sections are wired")
-    c.check("MIN(2048.0" in viewer_all and "OPViewerImageOptions()" in viewer_all,
-            "viewer requests screen-sized images, capped at 2048 px")
-    c.check("PHImageContentModeAspectFit" in viewer_all and "cancelImageRequest" in viewer_all,
-            "viewer fits the image and cancels off-screen requests")
-    c.check("requestPlayerItemForVideo" in viewer_all and "AVPlayerViewController" in viewer_all,
-            "video plays through the system player")
-    c.check("presentLimitedLibraryPickerFromViewController" in grid
-            and "presentLimitedLibraryPickerFromViewController" in albums,
-            "limited photo access picker is wired in grid and albums")
-    c.check("OPDeleteAssets" in util and "OPSetFavorite" in util, "favorite and delete go through PhotoKit")
-    c.check("fetchAssetCollectionsContainingAsset" in info, "info sheet reads album membership")
-    c.check("PHAssetResourceManager" in util and "requestDataForAssetResource" in util,
-            "share streams video data to disk")
-    c.check("viewDidLoad: start" in read_app("OPGridViewController.m")
-            and "viewDidLoad: end" in read_app("OPGridViewController.m")
-            and "op_refreshAccess: before" in read_app("OPGridViewController.m")
-            and "op_refreshAccess: after" in read_app("OPGridViewController.m"),
-            "grid viewDidLoad and op_refreshAccess milestones are logged")
-    c.check("OPDiagInstallExceptionHandler" in read_app("main.m")
-            and "NSSetUncaughtExceptionHandler" in read_app("OPDiag.m")
-            and "orbis-crash.log" in read_app("OPDiag.m"),
-            "uncaught exception handler writes orbis-crash.log")
-    c.check("OPDiagLog" in albums and "OPDiagLog" in util and "OPDiagLog" in read_app("OPAppDelegate.m"),
-            "milestone logging is present in albums and OPRequestPhotoAccess")
-
-    # Entitlements for rootless SpringBoard launch.
-    ent_path = root / "packaging" / "entitlements.plist"
-    ent_text = ent_path.read_text(encoding="utf-8") if ent_path.is_file() else ""
-    for key in ("platform-application", "com.apple.private.security.no-sandbox",
-                "com.apple.private.security.container-required",
-                "com.apple.private.security.storage.AppBundles",
-                "com.apple.private.security.storage.AppDataContainers"):
-        c.check(key in ent_text, "entitlements file has " + key)
-
-    # License and credit.
-    license_path = root / "LICENSE"
-    notice_path = root / "NOTICE"
-    lic_ok = license_path.is_file() and "GNU GENERAL PUBLIC LICENSE" in license_path.read_text(encoding="utf-8") \
-        and "Version 3, 29 June 2007" in license_path.read_text(encoding="utf-8")
-    c.check(lic_ok, "GPL-3.0 license text is present")
-    notice = notice_path.read_text(encoding="utf-8") if notice_path.is_file() else ""
-    c.check("MacStatusBarAndDock" in notice and "BesiktasliSeba" in notice and "GPL-3.0-or-later" in notice,
-            "NOTICE credits MacStatusBarAndDock and states GPL-3.0-or-later")
-
-    for path in sorted(app.glob("*.[hm]")):
-        text = path.read_text(encoding="utf-8")
-        c.check("SPDX-License-Identifier: GPL-3.0-or-later" in text, "GPL header in " + path.name)
 
 
 def main():
@@ -386,6 +287,7 @@ def main():
     c.check("UILaunchScreen" in info, "UILaunchScreen present")
     c.check(info.get("UIViewControllerBasedStatusBarAppearance") is True,
             "UIViewControllerBasedStatusBarAppearance")
+    c.eq(info.get("UIUserInterfaceStyle"), "Dark", "UIUserInterfaceStyle is Dark")
     usage = info.get("NSPhotoLibraryUsageDescription")
     c.check(isinstance(usage, str) and len(usage) > 10, "NSPhotoLibraryUsageDescription is set")
     add_usage = info.get("NSPhotoLibraryAddUsageDescription")
