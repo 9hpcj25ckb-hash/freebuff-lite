@@ -65,6 +65,8 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
     self.collectionView.dataSource = (id<UICollectionViewDataSource>)self;
     self.collectionView.delegate = (id<UICollectionViewDelegateFlowLayout>)self;
     self.collectionView.alwaysBounceVertical = YES;
+    self.collectionView.decelerationRate = UIScrollViewDecelerationRateFast;
+    self.collectionView.delaysContentTouches = NO;
     self.collectionView.showsVerticalScrollIndicator = YES;
     self.collectionView.indicatorStyle = UIScrollViewIndicatorStyleWhite;
     self.collectionView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAutomatic;
@@ -79,13 +81,14 @@ static NSString * const kOPHeaderID = @"OPDateHeaderView";
                    withReuseIdentifier:kOPHeaderID];
     [self.view addSubview:self.collectionView];
 
-    // Selection and opening are handled by our own tap recognizer, so no
-    // UICollectionView selection state can drift after a reload or Select All.
-    self.collectionView.allowsSelection = NO;
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self
-                                                                          action:@selector(op_collectionTapped:)];
-    tap.cancelsTouchesInView = YES;
-    [self.collectionView addGestureRecognizer:tap];
+    // Taps go through UIKit's native selection path (didSelectItemAtIndexPath),
+    // which does not fight the drag interaction's long press. Selecting a cell
+    // is undone at once in the delegate and OPAssetCell ignores the visual
+    // selected/highlighted states, so only our Select mode draws a checkmark.
+    // No custom tap recognizer is added here: the old one swallowed touches
+    // and stopped the system drag long press from ever starting.
+    self.collectionView.allowsSelection = YES;
+    self.collectionView.allowsMultipleSelection = NO;
 
     [NSLayoutConstraint activateConstraints:@[
         [self.collectionView.topAnchor constraintEqualToAnchor:self.headerView.bottomAnchor],
