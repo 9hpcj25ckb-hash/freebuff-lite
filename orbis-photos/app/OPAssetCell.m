@@ -2,8 +2,14 @@
 // Orbis Photos - reused grid thumbnail cell.
 // The reuse, cancellation and badge layout follow the lightweight cell rules
 // of MacStatusBar&Dock's Finder (BesiktasliSeba, GPL-3.0). See NOTICE.
+//
+// A cell shows a small placeholder first, then the fast degraded thumbnail if
+// one arrives, then the sharp thumbnail at the cell's pixel size. Final
+// thumbnails come from the shared OPThumbnailCache (keyed by localIdentifier
+// and size) and requests are cancelled when the cell scrolls away or is reused.
 
 #import "OPAssetCell.h"
+#import "OPThumbnailCache.h"
 #import "OPUtil.h"
 
 @interface OPAssetCell ()
@@ -19,6 +25,7 @@
 @property (nonatomic, assign) PHImageRequestID requestID;
 @property (nonatomic, copy, nullable) NSString *loadedIdentifier;
 @property (nonatomic, assign) CGSize loadedTarget;
+@property (nonatomic, assign) BOOL loadedSharp;
 @end
 
 @implementation OPAssetCell
@@ -29,17 +36,17 @@
 
     _requestID = PHInvalidImageRequestID;
     self.contentView.clipsToBounds = YES;
-    self.contentView.backgroundColor = [UIColor secondarySystemFillColor];
+    self.contentView.backgroundColor = [UIColor blackColor];
 
     _imageView = [[UIImageView alloc] init];
     _imageView.contentMode = UIViewContentModeScaleAspectFill;
     _imageView.clipsToBounds = YES;
-    _imageView.backgroundColor = [UIColor secondarySystemFillColor];
+    _imageView.backgroundColor = [UIColor blackColor];
     _imageView.accessibilityIgnoresInvertColors = YES;
     [self.contentView addSubview:_imageView];
 
     _placeholderView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"photo"]];
-    _placeholderView.tintColor = [UIColor tertiaryLabelColor];
+    _placeholderView.tintColor = [UIColor colorWithWhite:1.0 alpha:0.22];
     _placeholderView.contentMode = UIViewContentModeScaleAspectFit;
     [self.contentView addSubview:_placeholderView];
 
@@ -98,7 +105,7 @@
 
 - (void)dealloc {
     if (_requestID != PHInvalidImageRequestID) {
-        [OPThumbnailManager() cancelImageRequest:_requestID];
+        [[OPThumbnailCache sharedCache] cancelRequest:_requestID];
         _requestID = PHInvalidImageRequestID;
     }
 }
@@ -113,6 +120,7 @@
         self.placeholderView.hidden = NO;
         self.loadedIdentifier = nil;
         self.loadedTarget = CGSizeZero;
+        self.loadedSharp = NO;
         _assetIdentifier = [asset.localIdentifier copy];
     }
     self.asset = asset;
@@ -143,6 +151,7 @@
     _assetIdentifier = nil;
     self.loadedIdentifier = nil;
     self.loadedTarget = CGSizeZero;
+    self.loadedSharp = NO;
     self.durationLabel.hidden = YES;
     self.liveLabel.hidden = YES;
     self.heartView.hidden = YES;
@@ -196,35 +205,58 @@
 
 #pragma mark - Thumbnail
 
-- (void)loadThumbnailWithManager:(PHCachingImageManager *)manager targetSize:(CGSize)targetSize {
+- (void)loadThumbnailWithPixelSize:(CGSize)pixelSize {
     if (!self.asset) return;
-    if (self.loadedIdentifier && [self.loadedIdentifier isEqualToString:self.assetIdentifier] &&
-        CGSizeEqualToSize(self.loadedTarget, targetSize) && self.imageView.image) {
+    NSString *identifier = self.assetIdentifier;
+    if (identifier.length == 0) return;
+    PHAsset *asset = self.asset;
+
+    // Same asset and size already showing: keep it (no reload flicker).
+    if (self.loadedSharp && self.imageView.image &&
+        [self.loadedIdentifier isEqualToString:identifier] && CGSizeEqualToSize(self.loadedTarget, pixelSize)) {
         return;
     }
     [self cancelThumbnailRequest];
-    NSUInteger gen = self.generation;
-    NSString *identifier = self.assetIdentifier;
-    PHAsset *asset = self.asset;
-    if (!asset || !identifier) return;
 
+    // Cache hit: paint the sharp thumbnail immediately, no PhotoKit request.
+    UIImage *cached = [[OPThumbnailCache sharedCache] imageForAssetIdentifier:identifier pixelSize:pixelSize];
+    if (cached) {
+        self.imageView.image = cached;
+        self.placeholderView.hidden = YES;
+        self.loadedIdentifier = identifier;
+        self.loadedTarget = pixelSize;
+        self.loadedSharp = YES;
+        return;
+    }
+
+    // Cache miss: small placeholder first, then degraded, then sharp.
+    self.imageView.image = nil;
+    self.placeholderView.hidden = NO;
+    self.loadedIdentifier = nil;
+    self.loadedTarget = CGSizeZero;
+    self.loadedSharp = NO;
+
+    NSUInteger gen = self.generation;
     __weak typeof(self) weakSelf = self;
     PHImageRequestID requestID =
-        [manager requestImageForAsset:asset
-                           targetSize:targetSize
-                          contentMode:PHImageContentModeAspectFill
-                              options:OPGridImageOptions()
-                        resultHandler:^(UIImage * _Nullable result, NSDictionary * _Nullable info) {
-        (void)info;
-        if (!result) return;
-        OPRunOnMain(^{
-            OPAssetCell *cell = weakSelf;
-            if (!cell || cell.generation != gen || ![cell.assetIdentifier isEqualToString:identifier]) return;
-            cell.imageView.image = result;
+        [[OPThumbnailCache sharedCache] requestThumbnailForAsset:asset
+                                                       pixelSize:pixelSize
+                                                          result:^(UIImage * _Nullable image, BOOL degraded) {
+        OPAssetCell *cell = weakSelf;
+        if (!cell || cell.generation != gen) return;
+        if (!cell.assetIdentifier || ![cell.assetIdentifier isEqualToString:identifier]) return;
+        if (!image) return;
+        if (!degraded) {
+            cell.imageView.image = image;
             cell.placeholderView.hidden = YES;
             cell.loadedIdentifier = identifier;
-            cell.loadedTarget = targetSize;
-        });
+            cell.loadedTarget = pixelSize;
+            cell.loadedSharp = YES;
+        } else if (!cell.loadedSharp && cell.imageView.image == nil) {
+            // Fast first paint; the sharp thumbnail replaces it when it arrives.
+            cell.imageView.image = image;
+            cell.placeholderView.hidden = YES;
+        }
     }];
     if (self.generation == gen) self.requestID = requestID;
 }
@@ -232,7 +264,7 @@
 - (void)cancelThumbnailRequest {
     self.generation++;
     if (_requestID != PHInvalidImageRequestID) {
-        [OPThumbnailManager() cancelImageRequest:_requestID];
+        [[OPThumbnailCache sharedCache] cancelRequest:_requestID];
         _requestID = PHInvalidImageRequestID;
     }
 }
@@ -245,7 +277,7 @@
     CGFloat h = self.contentView.bounds.size.height;
     self.imageView.frame = self.contentView.bounds;
 
-    CGFloat placeholderSide = MIN(34.0, MIN(w, h) * 0.3);
+    CGFloat placeholderSide = MIN(24.0, MIN(w, h) * 0.24);
     self.placeholderView.frame = CGRectMake((w - placeholderSide) / 2.0, (h - placeholderSide) / 2.0,
                                             placeholderSide, placeholderSide);
 

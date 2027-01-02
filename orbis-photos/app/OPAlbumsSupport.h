@@ -16,7 +16,7 @@ extern NSString * const kOPAlbumCellID;
 @end
 
 @interface OPAlbumCell : UITableViewCell
-- (void)configureWithAlbum:(OPAlbum *)album manager:(PHCachingImageManager *)manager;
+- (void)configureWithAlbum:(OPAlbum *)album;
 - (void)cancelPosterRequest;
 @end
 

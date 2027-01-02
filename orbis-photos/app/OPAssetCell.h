@@ -16,7 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onActivate)(void);
 
 - (void)configureWithAsset:(PHAsset *)asset;
-- (void)loadThumbnailWithManager:(PHCachingImageManager *)manager targetSize:(CGSize)targetSize;
+// pixelSize is the cell side in points times the screen scale.
+- (void)loadThumbnailWithPixelSize:(CGSize)pixelSize;
 - (void)cancelThumbnailRequest;
 
 @end
