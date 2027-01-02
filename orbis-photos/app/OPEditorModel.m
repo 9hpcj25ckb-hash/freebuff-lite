@@ -5,42 +5,92 @@
 // system Photos sliders (brilliance and definition combine filters) because the
 // system adjustment internals are private. Geometry is applied after color.
 //
-// Rendering uses a software (CPU) CIContext with an RGBA8 working format. It
-// avoids the Metal driver on background queues (which crashed on iPadOS 17 on
-// A10 iPads) and keeps intermediate memory small on the 2 GB iPad.
+// Rendering: Core Image draws into one reusable 1024x1024 RGBA8 Quartz bitmap
+// through a CIContext created with +contextWithCGContext:options: (the
+// CPU/Quartz route; kCIContextUseSoftwareRenderer is macOS-only and ignored on
+// iOS). Nothing here runs during editor open: the context and bitmap are made
+// lazily on the editor's render queue, only when an edit needs a render.
+// Saving renders into its own full-size bitmap and writes JPEG with ImageIO.
 
 #import "OPEditorModel.h"
+#import "OPDiag.h"
 #import <math.h>
 
 static inline CGFloat OPClamp(CGFloat value, CGFloat low, CGFloat high) {
     return value < low ? low : (value > high ? high : value);
 }
 
+// Shared CPU render surface: a 1024x1024 RGBA8 bitmap and the Core Image
+// context bound to it. Created once, lazily, on the editor's serial render
+// queue (never on the main thread and never while the editor opens).
+static CGContextRef sOPSurfaceBitmap = NULL;
+static const size_t kOPSurfaceSide = 1024;
+
 CIContext *OPEditorSharedContext(void) {
     static CIContext *context;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        OPDiagLog(@"editor context: creating (CPU CGContext)");
         @try {
-            NSDictionary<CIContextOption, id> *options = @{
-                kCIContextUseSoftwareRenderer: @YES,
-                kCIContextCacheIntermediates: @NO,
-                kCIContextWorkingFormat: @(kCIFormatRGBA8),
-            };
-            context = [CIContext contextWithOptions:options];
+            CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            if (space) {
+                sOPSurfaceBitmap = CGBitmapContextCreate(NULL, kOPSurfaceSide, kOPSurfaceSide, 8,
+                                                         kOPSurfaceSide * 4, space,
+                                                         kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+                CGColorSpaceRelease(space);
+            }
+            if (sOPSurfaceBitmap) {
+                CGContextSetInterpolationQuality(sOPSurfaceBitmap, kCGInterpolationHigh);
+                NSDictionary<CIContextOption, id> *options = @{kCIContextCacheIntermediates: @NO};
+                context = [CIContext contextWithCGContext:sOPSurfaceBitmap options:options];
+            }
         } @catch (NSException *exception) {
-            (void)exception;
+            OPDiagLog(@"editor context: exception %@ — %@", exception.name ?: @"?", exception.reason ?: @"?");
             context = nil;
         }
-        if (!context) {
-            @try {
-                context = [CIContext contextWithOptions:nil];
-            } @catch (NSException *exception) {
-                (void)exception;
-                context = nil;
-            }
-        }
+        OPDiagLog(@"editor context: %@", context ? @"ready (CPU CGContext)" : @"unavailable");
     });
     return context;
+}
+
+UIImage *OPEditorRenderImage(CIImage *image, CGFloat maxSide) {
+    if (!image) return nil;
+    CIContext *context = OPEditorSharedContext();
+    if (!context || !sOPSurfaceBitmap) return nil;
+    UIImage *result = nil;
+    @try {
+        CGRect extent = image.extent;
+        if (CGRectIsEmpty(extent) || CGRectIsInfinite(extent)) return nil;
+        CGFloat w = extent.size.width;
+        CGFloat h = extent.size.height;
+        if (w < 1.0 || h < 1.0) return nil;
+        CGFloat side = MAX(w, h);
+        CGFloat scale = 1.0;
+        if (maxSide > 0.0 && side > maxSide) scale = maxSide / side;
+        if (side * scale > (CGFloat)kOPSurfaceSide) scale = (CGFloat)kOPSurfaceSide / side;
+        size_t outW = (size_t)MAX(1.0, round(w * scale));
+        size_t outH = (size_t)MAX(1.0, round(h * scale));
+        if (outW > kOPSurfaceSide) outW = kOPSurfaceSide;
+        if (outH > kOPSurfaceSide) outH = kOPSurfaceSide;
+        CGContextClearRect(sOPSurfaceBitmap, CGRectMake(0.0, 0.0, (CGFloat)kOPSurfaceSide, (CGFloat)kOPSurfaceSide));
+        // Draw at the top of Quartz space (y up) so the result starts at pixel row 0.
+        [context drawImage:image
+                    inRect:CGRectMake(0.0, (CGFloat)kOPSurfaceSide - (CGFloat)outH, (CGFloat)outW, (CGFloat)outH)
+                  fromRect:extent];
+        CGImageRef full = CGBitmapContextCreateImage(sOPSurfaceBitmap);
+        if (full) {
+            CGImageRef cropped = CGImageCreateWithImageInRect(full, CGRectMake(0.0, 0.0, (CGFloat)outW, (CGFloat)outH));
+            CGImageRelease(full);
+            if (cropped) {
+                result = [UIImage imageWithCGImage:cropped];
+                CGImageRelease(cropped);
+            }
+        }
+    } @catch (NSException *exception) {
+        OPDiagLog(@"editor render exception: %@", exception.reason ?: @"?");
+        result = nil;
+    }
+    return result;
 }
 
 dispatch_queue_t OPEditorRenderQueue(void) {
@@ -68,6 +118,36 @@ static CIImage *OPApplyFilter(CIImage *image, NSString *name, NSDictionary<NSStr
         (void)exception;
     }
     return image;
+}
+
+CGFloat OPEditorAverageLuminance(CIImage *image) {
+    CGFloat luminance = 0.5;
+    if (!image) return luminance;
+    CIContext *context = OPEditorSharedContext();
+    if (!context || !sOPSurfaceBitmap) return luminance;
+    @try {
+        CGRect extent = image.extent;
+        CGFloat side = MAX(extent.size.width, extent.size.height);
+        if (side > 1.0) {
+            CGFloat scale = 64.0 / side;
+            CIImage *small = [image imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)];
+            CIImage *average = OPApplyFilter(small, @"CIAreaAverage", @{
+                @"inputExtent": [CIVector vectorWithCGRect:small.extent],
+            });
+            CGContextClearRect(sOPSurfaceBitmap, CGRectMake(0.0, 0.0, (CGFloat)kOPSurfaceSide, (CGFloat)kOPSurfaceSide));
+            [context drawImage:average
+                        inRect:CGRectMake(0.0, (CGFloat)kOPSurfaceSide - 1.0, 1.0, 1.0)
+                      fromRect:average.extent];
+            unsigned char *pixel = (unsigned char *)CGBitmapContextGetData(sOPSurfaceBitmap);
+            if (pixel) {
+                luminance = (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / 255.0;
+            }
+        }
+    } @catch (NSException *exception) {
+        OPDiagLog(@"editor auto exception: %@", exception.reason ?: @"?");
+        luminance = 0.5;
+    }
+    return luminance;
 }
 
 static CIImage *OPApplyToneCurve(CIImage *image, CGPoint p0, CGPoint p1, CGPoint p2, CGPoint p3, CGPoint p4) {
