@@ -13,14 +13,14 @@
     if (!self) return nil;
     self.backgroundColor = [UIColor blackColor];
     self.contentView.backgroundColor = [UIColor blackColor];
-    _thumbView = [[UIImageView alloc] initWithFrame:CGRectMake(5.0, 4.0, 76.0, 76.0)];
+    _thumbView = [[UIImageView alloc] initWithFrame:CGRectMake(5.0, 4.0, 72.0, 72.0)];
     _thumbView.contentMode = UIViewContentModeScaleAspectFill;
     _thumbView.clipsToBounds = YES;
-    _thumbView.layer.cornerRadius = 7.0;
+    _thumbView.layer.cornerRadius = 6.0;
     _thumbView.backgroundColor = [UIColor colorWithWhite:0.10 alpha:1.0];
     _thumbView.accessibilityIgnoresInvertColors = YES;
     [self.contentView addSubview:_thumbView];
-    _nameLabel = [[UILabel alloc] initWithFrame:CGRectMake(0.0, 84.0, 86.0, 28.0)];
+    _nameLabel = [[UILabel alloc] initWithFrame:CGRectMake(0.0, 80.0, 82.0, 28.0)];
     _nameLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium];
     _nameLabel.textAlignment = NSTextAlignmentCenter;
     _nameLabel.numberOfLines = 2;
@@ -33,8 +33,8 @@
     self.nameLabel.text = name;
     if (image) self.thumbView.image = image;
     self.thumbView.layer.borderWidth = selected ? 2.0 : 0.0;
-    self.thumbView.layer.borderColor = [UIColor systemBlueColor].CGColor;
-    self.nameLabel.textColor = selected ? [UIColor whiteColor] : [UIColor colorWithWhite:0.72 alpha:1.0];
+    self.thumbView.layer.borderColor = [UIColor whiteColor].CGColor;
+    self.nameLabel.textColor = selected ? [UIColor whiteColor] : [UIColor colorWithWhite:0.70 alpha:1.0];
     self.nameLabel.font = [UIFont systemFontOfSize:10.5 weight:(selected ? UIFontWeightSemibold : UIFontWeightMedium)];
     self.accessibilityLabel = name;
     self.accessibilityTraits = selected ? (UIAccessibilityTraitButton | UIAccessibilityTraitSelected) : UIAccessibilityTraitButton;
@@ -59,12 +59,13 @@
 
     self.autoButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.autoButton setTitle:@"Auto" forState:UIControlStateNormal];
-    self.autoButton.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
+    self.autoButton.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
     [self.autoButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.autoButton.backgroundColor = [UIColor systemBlueColor];
-    self.autoButton.layer.cornerRadius = 16.0;
+    self.autoButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
+    self.autoButton.layer.cornerRadius = 15.0;
     self.autoButton.accessibilityLabel = @"Auto enhance";
     [self.autoButton addTarget:self action:@selector(op_autoTapped) forControlEvents:UIControlEventTouchUpInside];
+    OPAddHoverLift(self.autoButton);
     [self.adjustPanel addSubview:self.autoButton];
 
     self.chipsScroll = [[UIScrollView alloc] init];
@@ -80,22 +81,23 @@
         [chip setTitle:title forState:UIControlStateNormal];
         chip.titleLabel.font = chipFont;
         [chip setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        chip.backgroundColor = [UIColor colorWithWhite:0.12 alpha:1.0];
-        chip.layer.cornerRadius = 16.0;
+        chip.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
+        chip.layer.cornerRadius = 15.0;
         chip.tag = i;
         chip.accessibilityLabel = title;
         [chip addTarget:self action:@selector(op_chipTapped:) forControlEvents:UIControlEventTouchUpInside];
+        OPAddHoverLift(chip);
         [self.chipsScroll addSubview:chip];
         [self.chipButtons addObject:chip];
     }
 
     self.adjustNameLabel = [UILabel new];
-    self.adjustNameLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
+    self.adjustNameLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
     self.adjustNameLabel.textColor = [UIColor whiteColor];
     [self.adjustPanel addSubview:self.adjustNameLabel];
 
     self.adjustValueLabel = [UILabel new];
-    self.adjustValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:14.0 weight:UIFontWeightMedium];
+    self.adjustValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.0 weight:UIFontWeightMedium];
     self.adjustValueLabel.textColor = OPMutedTextColor();
     self.adjustValueLabel.textAlignment = NSTextAlignmentRight;
     [self.adjustPanel addSubview:self.adjustValueLabel];
@@ -110,7 +112,7 @@
     self.adjustSlider = [[UISlider alloc] init];
     self.adjustSlider.continuous = YES;
     self.adjustSlider.minimumTrackTintColor = [UIColor whiteColor];
-    self.adjustSlider.maximumTrackTintColor = [UIColor colorWithWhite:0.26 alpha:1.0];
+    self.adjustSlider.maximumTrackTintColor = [UIColor colorWithWhite:0.22 alpha:1.0];
     [self.adjustSlider addTarget:self action:@selector(op_adjustSliderChanged:) forControlEvents:UIControlEventValueChanged];
     [self.adjustPanel addSubview:self.adjustSlider];
 
@@ -125,7 +127,7 @@
     // ---- Filters ----
     UICollectionViewFlowLayout *flow = [UICollectionViewFlowLayout new];
     flow.scrollDirection = UICollectionViewScrollDirectionHorizontal;
-    flow.itemSize = CGSizeMake(86.0, 118.0);
+    flow.itemSize = CGSizeMake(82.0, 112.0);
     flow.minimumLineSpacing = 8.0;
     flow.minimumInteritemSpacing = 8.0;
     flow.sectionInset = UIEdgeInsetsMake(8.0, 10.0, 8.0, 10.0);
@@ -147,12 +149,13 @@
     for (NSUInteger i = 0; i < cropTitles.count; i++) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
         [button setTitle:cropTitles[i] forState:UIControlStateNormal];
-        button.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+        button.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
         [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        button.backgroundColor = [UIColor colorWithWhite:0.14 alpha:1.0];
+        button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
         button.layer.cornerRadius = 8.0;
         button.tag = (NSInteger)i;
         [button addTarget:self action:@selector(op_cropButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+        OPAddHoverLift(button);
         [self.cropPanel addSubview:button];
         [self.cropButtons addObject:button];
     }
@@ -164,7 +167,7 @@
         name.tag = 9200 + (NSInteger)i;
         name.text = rowTitles[i];
         name.font = rowFont;
-        name.textColor = [UIColor colorWithWhite:0.86 alpha:1.0];
+        name.textColor = [UIColor colorWithWhite:0.84 alpha:1.0];
         [self.cropPanel addSubview:name];
 
         UILabel *value = [UILabel new];
@@ -178,7 +181,7 @@
         slider.tag = 9220 + (NSInteger)i;
         slider.continuous = YES;
         slider.minimumTrackTintColor = [UIColor whiteColor];
-        slider.maximumTrackTintColor = [UIColor colorWithWhite:0.26 alpha:1.0];
+        slider.maximumTrackTintColor = [UIColor colorWithWhite:0.22 alpha:1.0];
         if (i == 0) {
             slider.minimumValue = -45.0;
             slider.maximumValue = 45.0;
@@ -213,23 +216,23 @@
     self.cropPanel.frame = CGRectMake(0.0, 0.0, width, height);
 
     // Adjust panel.
-    self.autoButton.frame = CGRectMake(12.0, 8.0, 58.0, 34.0);
-    self.chipsScroll.frame = CGRectMake(80.0, 8.0, MAX(0.0, width - 92.0), 36.0);
+    self.autoButton.frame = CGRectMake(12.0, 10.0, 54.0, 30.0);
+    self.chipsScroll.frame = CGRectMake(76.0, 9.0, MAX(0.0, width - 88.0), 32.0);
     CGFloat x = 0.0;
     for (UIButton *chip in self.chipButtons) {
         UIFont *font = chip.titleLabel.font;
         CGFloat textWidth = [chip.titleLabel.text sizeWithAttributes:@{NSFontAttributeName: font}].width;
-        CGFloat chipWidth = ceil(textWidth) + 28.0;
-        chip.frame = CGRectMake(x, 1.0, chipWidth, 34.0);
-        x += chipWidth + 8.0;
+        CGFloat chipWidth = ceil(textWidth) + 24.0;
+        chip.frame = CGRectMake(x, 1.0, chipWidth, 30.0);
+        x += chipWidth + 6.0;
     }
-    self.chipsScroll.contentSize = CGSizeMake(MAX(0.0, x - 8.0), 36.0);
-    self.adjustNameLabel.frame = CGRectMake(16.0, 56.0, MAX(0.0, width - 216.0), 24.0);
-    self.adjustValueLabel.frame = CGRectMake(width - 196.0, 56.0, 112.0, 24.0);
-    self.adjustResetButton.frame = CGRectMake(width - 76.0, 52.0, 64.0, 30.0);
-    self.adjustSlider.frame = CGRectMake(16.0, 92.0, MAX(0.0, width - 32.0), 44.0);
+    self.chipsScroll.contentSize = CGSizeMake(MAX(0.0, x - 6.0), 32.0);
+    self.adjustNameLabel.frame = CGRectMake(16.0, 52.0, MAX(0.0, width - 216.0), 24.0);
+    self.adjustValueLabel.frame = CGRectMake(width - 196.0, 52.0, 112.0, 24.0);
+    self.adjustResetButton.frame = CGRectMake(width - 76.0, 48.0, 64.0, 30.0);
+    self.adjustSlider.frame = CGRectMake(16.0, 88.0, MAX(0.0, width - 32.0), 44.0);
     UIView *hint = [self.adjustPanel viewWithTag:9101];
-    hint.frame = CGRectMake(16.0, 146.0, MAX(0.0, width - 32.0), 20.0);
+    hint.frame = CGRectMake(16.0, 142.0, MAX(0.0, width - 32.0), 20.0);
 
     // Crop panel.
     CGFloat count = (CGFloat)self.cropButtons.count;
@@ -267,7 +270,7 @@
         NSString *title = [OPEditModel titleForAdjustment:adjustment];
         if (modified) title = [title stringByAppendingString:@" •"];
         [chip setTitle:title forState:UIControlStateNormal];
-        chip.backgroundColor = selected ? [UIColor systemBlueColor] : [UIColor colorWithWhite:0.12 alpha:1.0];
+        chip.backgroundColor = selected ? [UIColor colorWithWhite:1.0 alpha:0.22] : [UIColor colorWithWhite:1.0 alpha:0.08];
         chip.accessibilityTraits = selected ? (UIAccessibilityTraitButton | UIAccessibilityTraitSelected) : UIAccessibilityTraitButton;
     }
     OPAdjustment selected = self.selectedAdjustment;
@@ -301,10 +304,31 @@
 }
 
 - (void)op_autoTapped {
-    if (!self.sourcePreviewImage) return;
-    [self.model autoEnhanceWithImage:self.sourcePreviewImage];
-    [self op_refreshAdjustmentUI];
-    [self op_requestRender];
+    if (!self.sourcePreviewImage || !self.autoButton.enabled) return;
+    CIImage *source = self.sourcePreviewImage;
+    self.autoButton.enabled = NO;
+    self.autoButton.alpha = 0.5;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(OPEditorRenderQueue(), ^{
+        @autoreleasepool {
+            CGFloat luminance = 0.5;
+            @try {
+                OPEditModel *probe = [OPEditModel new];
+                luminance = [probe averageLuminanceOfImage:source];
+            } @catch (NSException *exception) {
+                (void)exception;
+            }
+            OPRunOnMain(^{
+                OPEditorViewController *strongSelf = weakSelf;
+                if (!strongSelf) return;
+                strongSelf.autoButton.enabled = YES;
+                strongSelf.autoButton.alpha = 1.0;
+                [strongSelf.model applyAutoEnhanceForLuminance:luminance];
+                [strongSelf op_refreshAdjustmentUI];
+                [strongSelf op_requestRender];
+            });
+        }
+    });
 }
 
 #include "OPEditorViewController+PanelsPart2.inc"
