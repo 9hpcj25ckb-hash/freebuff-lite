@@ -5,6 +5,7 @@
 
 - (void)op_loadPreview {
     if (!self.asset) return;
+    OPDiagLog(@"editor op_loadPreview: start");
     [self.spinner startAnimating];
     self.loadingLabel.hidden = NO;
     self.doneButton.enabled = NO;
@@ -33,8 +34,14 @@
             strongSelf.loadingLabel.hidden = YES;
             strongSelf.doneButton.enabled = YES;
             strongSelf.doneButton.alpha = 1.0;
-            strongSelf.sourcePreviewImage = [CIImage imageWithCGImage:result.CGImage];
+            @try {
+                strongSelf.sourcePreviewImage = [CIImage imageWithCGImage:result.CGImage];
+            } @catch (NSException *exception) {
+                OPDiagLog(@"editor op_loadPreview exception: %@", exception.reason ?: @"unknown");
+                strongSelf.sourcePreviewImage = nil;
+            }
             [strongSelf op_requestRender];
+            OPDiagLog(@"editor op_loadPreview: ready");
         });
     }];
 }
@@ -54,24 +61,27 @@
     OPEditorMode mode = self.mode;
     CIImage *source = self.sourcePreviewImage;
     __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    dispatch_async(OPEditorRenderQueue(), ^{
         @autoreleasepool {
             UIImage *image = nil;
             @try {
-                CIImage *color = [model colorAdjustedImage:source];
-                CIImage *output = [model geometryAdjustedImage:color applyCrop:(mode != OPEditorModeCrop)];
-                CGRect extent = output.extent;
-                CGFloat side = MAX(extent.size.width, extent.size.height);
-                if (side > 1.0) {
-                    CGFloat scale = side > 1200.0 ? (1200.0 / side) : 1.0;
-                    CIImage *scaled = scale < 1.0
-                        ? [output imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)]
-                        : output;
-                    CGRect scaledExtent = scaled.extent;
-                    CGImageRef cg = [OPEditorSharedContext() createCGImage:scaled fromRect:scaledExtent];
-                    if (cg) {
-                        image = [UIImage imageWithCGImage:cg];
-                        CGImageRelease(cg);
+                CIContext *context = OPEditorSharedContext();
+                if (context) {
+                    CIImage *color = [model colorAdjustedImage:source];
+                    CIImage *output = [model geometryAdjustedImage:color applyCrop:(mode != OPEditorModeCrop)];
+                    CGRect extent = output.extent;
+                    CGFloat side = MAX(extent.size.width, extent.size.height);
+                    if (side > 1.0 && !CGRectIsInfinite(extent) && !CGRectIsEmpty(extent)) {
+                        CGFloat scale = side > 1024.0 ? (1024.0 / side) : 1.0;
+                        CIImage *scaled = scale < 1.0
+                            ? [output imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)]
+                            : output;
+                        CGRect scaledExtent = scaled.extent;
+                        CGImageRef cg = [context createCGImage:scaled fromRect:scaledExtent];
+                        if (cg) {
+                            image = [UIImage imageWithCGImage:cg];
+                            CGImageRelease(cg);
+                        }
                     }
                 }
             } @catch (NSException *exception) {
@@ -91,6 +101,7 @@
 }
 
 - (void)op_applyPreviewImage:(UIImage *)image {
+    if (!image) return;
     self.imageView.image = image;
     [self op_updateCropOverlayFrame];
 }
