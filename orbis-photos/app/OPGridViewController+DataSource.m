@@ -92,4 +92,54 @@ referenceSizeForHeaderInSection:(NSInteger)section {
     if ([cell isKindOfClass:[OPAssetCell class]]) [(OPAssetCell *)cell cancelThumbnailRequest];
 }
 
+#pragma mark - Prefetching
+
+// Warms the cache for the 24 photos after the visible ones. Runs through the
+// same bounded loader as visible cells, so prefetching never competes with the
+// cells on screen for long and is dropped when the grid goes away.
+- (void)op_prefetchAroundOffset:(CGPoint)offset {
+    if (!self.allowed || self.flatAssets.count == 0) return;
+    UICollectionView *collectionView = self.collectionView;
+    if (!collectionView || collectionView.collectionViewLayout == nil) return;
+    CGRect probe = CGRectMake(offset.x, offset.y, MAX(1.0, collectionView.bounds.size.width),
+                              MAX(1.0, collectionView.bounds.size.height));
+    NSInteger highest = -1;
+    for (UICollectionViewLayoutAttributes *attributes in
+             [collectionView.collectionViewLayout layoutAttributesForElementsInRect:probe]) {
+        if (attributes.representedElementCategory != UICollectionElementCategoryCell) continue;
+        NSUInteger flatIndex = 0;
+        if ([self op_flatIndexForIndexPath:attributes.indexPath outIndex:&flatIndex]) {
+            highest = MAX(highest, (NSInteger)flatIndex);
+        }
+    }
+    if (highest < 0) return;
+    NSUInteger start = (NSUInteger)highest + 1;
+    if (start >= self.flatAssets.count) {
+        [[OPThumbnailCache sharedCache] cancelPrefetch];
+        return;
+    }
+    NSUInteger end = MIN(self.flatAssets.count, start + 24);
+    NSArray<PHAsset *> *slice = [self.flatAssets subarrayWithRange:NSMakeRange(start, end - start)];
+    [[OPThumbnailCache sharedCache] prefetchAssets:slice pixelSize:[self op_thumbnailTargetSize]];
+}
+
+- (void)scrollViewWillEndDragging:(UIScrollView *)scrollView
+                     withVelocity:(CGPoint)velocity
+              targetContentOffset:(inout CGPoint *)targetContentOffset {
+    (void)scrollView;
+    (void)velocity;
+    if (!targetContentOffset) return;
+    [self op_prefetchAroundOffset:*targetContentOffset];
+}
+
+- (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
+    (void)scrollView;
+    if (!decelerate) [self op_prefetchAroundOffset:self.collectionView.contentOffset];
+}
+
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
+    (void)scrollView;
+    [self op_prefetchAroundOffset:self.collectionView.contentOffset];
+}
+
 @end

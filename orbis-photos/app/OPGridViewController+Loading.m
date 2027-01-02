@@ -115,6 +115,7 @@
     if (self.selectMode) [self op_selectionChanged];
     [self op_updateState];
     [self op_updateHeaderTitle];
+    [self op_prefetchAroundOffset:self.collectionView.contentOffset];
 }
 
 - (void)op_scrollToTop {

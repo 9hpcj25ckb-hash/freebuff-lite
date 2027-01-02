@@ -103,7 +103,7 @@
         });
     }
     if (fabs(self.vibrance) > 0.001) {
-        img = OPApplyFilter(img, @"CIVibrance", @{"inputAmount": @(self.vibrance)});
+        img = OPApplyFilter(img, @"CIVibrance", @{@"inputAmount": @(self.vibrance)});
     }
     if (fabs(self.warmth) > 0.001 || fabs(self.tint) > 0.001) {
         img = OPApplyWarmth(img, self.warmth, self.tint);
