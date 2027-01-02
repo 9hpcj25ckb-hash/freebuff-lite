@@ -385,7 +385,7 @@ def main():
 
     data = deb_path.read_bytes()
     print("")
-    print("Built:  %s" % data and deb_path)
+    print("Built:  %s" % deb_path)
     print("Size:   %d bytes" % len(data))
     print("SHA256: %s" % hashlib.sha256(data).hexdigest())
     print("App:    %s.app (%d bytes)" % (APP_NAME, bundle_bytes))

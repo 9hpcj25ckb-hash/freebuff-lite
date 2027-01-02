@@ -76,7 +76,7 @@ int main(void) {
     CHECK(OPLockIsPatternValid("p3:0,1,2,9") == 0, "3x3 dot 9 out of range");
     CHECK(OPLockIsPatternValid("p4:0,1,2,16") == 0, "4x4 dot 16 out of range");
     CHECK(OPLockIsPatternValid("p2:0,1,2,3") == 0, "unknown grid rejected");
-    CHECK(OPLockIsPatternValid("p3:0,1,2,") == 0, "trailing comma rejected");
+    CHECK(OPLockIsPatternValid("p3:0,,1,2") == 0, "empty value rejected");
     CHECK(OPLockIsPatternValid("p3:0,1,2,") == 0, "trailing comma rejected");
     CHECK(OPLockIsPatternValid("p3:0,1,1,2") == 1, "repeated dot string shape ok (hash decides)");
     CHECK(OPLockIsPatternValid(NULL) == 0, "nil pattern rejected");
