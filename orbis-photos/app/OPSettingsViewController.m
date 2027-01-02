@@ -33,6 +33,7 @@
     self.tableView.delegate = self;
     self.tableView.backgroundColor = [UIColor blackColor];
     self.tableView.separatorColor = OPHairlineColor();
+    self.tableView.sectionHeaderTopPadding = 18.0;
     self.tableView.indicatorStyle = UIScrollViewIndicatorStyleWhite;
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     [self.view addSubview:self.tableView];
@@ -46,7 +47,28 @@
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [OPPrefs reloadFromDisk];
     [self.tableView reloadData];
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section {
+    (void)tableView;
+    (void)section;
+    if ([view isKindOfClass:[UITableViewHeaderFooterView class]]) {
+        UITableViewHeaderFooterView *header = (UITableViewHeaderFooterView *)view;
+        header.textLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
+        header.textLabel.textColor = [UIColor colorWithWhite:0.56 alpha:1.0];
+    }
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayFooterView:(UIView *)view forSection:(NSInteger)section {
+    (void)tableView;
+    (void)section;
+    if ([view isKindOfClass:[UITableViewHeaderFooterView class]]) {
+        UITableViewHeaderFooterView *footer = (UITableViewHeaderFooterView *)view;
+        footer.textLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightRegular];
+        footer.textLabel.textColor = [UIColor colorWithWhite:0.52 alpha:1.0];
+    }
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -76,6 +98,8 @@
             return [[OPLockManager shared] hasSecret] ? 3 : 2;
         case OPSettingsSectionLockOptions:
             return 4;
+        case OPSettingsSectionLockBehavior:
+            return 0;
         case OPSettingsSectionThumbnails:
             return 2;
         case OPSettingsSectionAbout:
@@ -93,7 +117,7 @@
         case OPSettingsSectionOverride: return @"Photos App Override";
         case OPSettingsSectionLock: return @"Hidden Album Lock";
         case OPSettingsSectionLockOptions: return @"Lock Type and Input";
-        case OPSettingsSectionTiming: return @"Unlock Timing";
+        case OPSettingsSectionLockBehavior: return @"Hidden Lock Behavior";
         case OPSettingsSectionThumbnails: return @"Thumbnails and Cache";
         case OPSettingsSectionSharing: return @"Sharing and Drag";
         case OPSettingsSectionAbout: return @"About";
@@ -114,8 +138,8 @@
             return @"The Hidden album in Orbis Photos asks for your passcode or pattern. The secret is hashed with a random salt (SHA-256) and stored in the device Keychain, never in a plain plist. When you set a lock, Orbis shows a one-time 8-character recovery code. Keep it safe: enter it from \"Forgot passcode or pattern?\" on the lock screen to remove the lock. There is no other recovery. To change the lock type, remove the lock and set a new one. Recently Deleted is a separate system album and is not locked.";
         case OPSettingsSectionLockOptions:
             return @"After 4 wrong attempts, each further wrong attempt adds a 30 second wait, up to 5 minutes. Type and input options are locked while a secret is set; remove the lock to change them.";
-        case OPSettingsSectionTiming:
-            return @"After you unlock, Hidden stays unlocked while you use Orbis Photos. When you return to the app after this time, Orbis asks again.";
+        case OPSettingsSectionLockBehavior:
+            return @"There is no timed re-lock. After you unlock Hidden, it stays unlocked while you use Orbis Photos. If you leave Hidden and come back in the same app session, Orbis asks once: Lock Again Now, or Keep Unlocked This Session. Keeping it unlocked is remembered until Orbis Photos closes; a new session always asks for your passcode or pattern. Lock Again Now asks again the next time you open Hidden.";
         case OPSettingsSectionThumbnails:
             return @"Fast uses small, fast thumbnails and is best for the 2 GB iPad. Balanced waits for sharper thumbnails. Sharp asks PhotoKit for high quality thumbnails. Cache size is the memory used for thumbnails; the cache also empties on memory warnings.";
         case OPSettingsSectionSharing:
@@ -159,14 +183,6 @@
             [OPPrefs setLockPatternGrid:(sender.selectedSegmentIndex == 0 ? 3 : 4)];
             [self.tableView reloadData];
             break;
-        case OPSegmentTagGrace: {
-            NSArray<NSNumber *> *values = @[@15, @30, @60, @300];
-            NSInteger index = sender.selectedSegmentIndex;
-            if (index >= 0 && index < (NSInteger)values.count) {
-                [OPPrefs setLockGraceSeconds:values[(NSUInteger)index].integerValue];
-            }
-            break;
-        }
         case OPSegmentTagThumbQuality:
             [OPPrefs setThumbQuality:OPThumbQualityClamped((int)sender.selectedSegmentIndex)];
             break;
