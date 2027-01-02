@@ -18,6 +18,17 @@ void OPRunOnMain(dispatch_block_t block) {
     }
 }
 
+#pragma mark - Theme
+
+UIColor *OPHairlineColor(void) {
+    // A thin, legible divider on true black.
+    return [UIColor colorWithWhite:1.0 alpha:0.12];
+}
+
+UIColor *OPMutedTextColor(void) {
+    return [UIColor colorWithWhite:0.62 alpha:1.0];
+}
+
 #pragma mark - Photo library access
 
 BOOL OPIsAuthorizedStatus(PHAuthorizationStatus status) {
@@ -44,20 +55,14 @@ void OPRequestPhotoAccess(void (^completion)(BOOL allowed, BOOL limited)) {
     }
 }
 
-#pragma mark - Image managers and options
-
-PHCachingImageManager *OPThumbnailManager(void) {
-    static PHCachingImageManager *manager;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ manager = [PHCachingImageManager new]; });
-    return manager;
-}
+#pragma mark - Image options
 
 PHImageRequestOptions *OPGridImageOptions(void) {
     PHImageRequestOptions *options = [PHImageRequestOptions new];
-    // The grid gets one fast, right-sized thumbnail. It never asks for a full-size image.
-    options.deliveryMode = PHImageRequestOptionsDeliveryModeFastFormat;
-    options.resizeMode = PHImageRequestOptionsResizeModeExact;
+    // Opportunistic: PhotoKit first sends a small fast thumbnail, then the
+    // sharp one at the requested pixel size. Fast resize keeps it quick.
+    options.deliveryMode = PHImageRequestOptionsDeliveryModeOpportunistic;
+    options.resizeMode = PHImageRequestOptionsResizeModeFast;
     options.version = PHImageRequestOptionsVersionCurrent;
     // iCloud Photos may fetch the thumbnail; PhotoKit still returns only the requested size.
     options.networkAccessAllowed = YES;
@@ -124,18 +129,6 @@ NSDateFormatter *OPDateFormatterWithTemplate(NSString *format) {
     formatter.locale = [NSLocale currentLocale];
     [formatter setLocalizedDateFormatFromTemplate:format];
     return formatter;
-}
-
-NSString *OPDateSectionTitle(NSDate *date, NSDate *now, NSCalendar *calendar,
-                             NSDateFormatter *sameYear, NSDateFormatter *otherYear) {
-    if (!date) return @"Unknown Date";
-    if ([calendar isDate:date inSameDayAsDate:now]) return @"Today";
-    NSDate *yesterday = [calendar dateByAddingUnit:NSCalendarUnitDay value:-1 toDate:now options:0];
-    if (yesterday && [calendar isDate:date inSameDayAsDate:yesterday]) return @"Yesterday";
-    NSDateComponents *dateYear = [calendar components:NSCalendarUnitYear fromDate:date];
-    NSDateComponents *nowYear = [calendar components:NSCalendarUnitYear fromDate:now];
-    if (dateYear.year == nowYear.year) return [sameYear stringFromDate:date];
-    return [otherYear stringFromDate:date];
 }
 
 NSString *OPAssetTypeText(PHAsset *asset) {
