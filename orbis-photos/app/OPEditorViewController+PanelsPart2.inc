@@ -9,8 +9,10 @@
     CIImage *source = self.sourcePreviewImage;
     NSArray<NSString *> *names = [self.filterNames copy];
     __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    dispatch_async(OPEditorRenderQueue(), ^{
         @autoreleasepool {
+            CIContext *context = OPEditorSharedContext();
+            if (!context) return;
             CGRect extent = source.extent;
             CGFloat side = MAX(extent.size.width, extent.size.height);
             CGFloat scale = side > 160.0 ? (160.0 / side) : 1.0;
@@ -25,8 +27,9 @@
                         temp.filterIndex = i;
                         CIImage *output = [temp colorAdjustedImage:small];
                         CGRect outExtent = output.extent;
-                        if (outExtent.size.width >= 1.0 && outExtent.size.height >= 1.0) {
-                            CGImageRef cg = [OPEditorSharedContext() createCGImage:output fromRect:outExtent];
+                        if (outExtent.size.width >= 1.0 && outExtent.size.height >= 1.0 &&
+                            !CGRectIsInfinite(outExtent) && !CGRectIsEmpty(outExtent)) {
+                            CGImageRef cg = [context createCGImage:output fromRect:outExtent];
                             if (cg) {
                                 thumb = [UIImage imageWithCGImage:cg];
                                 CGImageRelease(cg);
@@ -76,7 +79,7 @@
     (void)collectionView;
     (void)collectionViewLayout;
     (void)indexPath;
-    return CGSizeMake(86.0, 118.0);
+    return CGSizeMake(82.0, 112.0);
 }
 
 - (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {

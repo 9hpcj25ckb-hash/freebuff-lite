@@ -72,6 +72,7 @@
 
 - (void)op_saveAsCopy:(BOOL)asCopy {
     if (self.savingOverlay || !self.asset) return;
+    OPDiagLog(@"editor save: start (copy=%d)", asCopy ? 1 : 0);
     [self op_showSavingOverlay];
     PHAsset *asset = self.asset;
     OPEditModel *model = [self.model copy];
@@ -91,6 +92,7 @@
                                             userInfo:@{NSLocalizedDescriptionKey: exception.reason ?: @"The edit could not be saved."}];
                     success = NO;
                 }
+                OPDiagLog(@"editor save: finished (ok=%d)", success ? 1 : 0);
                 NSString *message = error.localizedDescription;
                 OPRunOnMain(^{
                     OPEditorViewController *strongSelf = weakSelf;
@@ -124,6 +126,10 @@
     };
     if (!input || !input.fullSizeImageURL) {
         if (outError) *outError = makeError(@"The photo is not available for editing right now. Check your internet connection if it is in iCloud.");
+        return NO;
+    }
+    if (!OPEditorSharedContext()) {
+        if (outError) *outError = makeError(@"The photo editor is not ready. Close the editor and try again.");
         return NO;
     }
     CIImage *full = [CIImage imageWithContentsOfURL:input.fullSizeImageURL options:nil];
@@ -219,11 +225,20 @@
                 error:(NSError **)outError {
     CIContext *context = OPEditorSharedContext();
     NSError *error = nil;
-    BOOL ok = [context writeJPEGRepresentationOfImage:image
-                                                toURL:url
-                                           colorSpace:colorSpace
-                                              options:options
-                                                error:&error];
+    BOOL ok = NO;
+    if (context) {
+        @try {
+            ok = [context writeJPEGRepresentationOfImage:image
+                                                   toURL:url
+                                              colorSpace:colorSpace
+                                                 options:options
+                                                   error:&error];
+        } @catch (NSException *exception) {
+            (void)exception;
+            ok = NO;
+            error = nil;
+        }
+    }
     if (!ok && outError) *outError = error ?: [NSError errorWithDomain:@"com.nirab.orbisphotos.editor" code:12
                                                               userInfo:@{NSLocalizedDescriptionKey: @"The edited photo could not be written."}];
     return ok;
