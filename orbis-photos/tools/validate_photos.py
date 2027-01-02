@@ -149,6 +149,11 @@ def check_macho(c, exe_entry):
     c.check(any("PhotosUI.framework/PhotosUI" in lib for lib in dylibs), "links PhotosUI")
     c.check(any("AVKit.framework/AVKit" in lib for lib in dylibs), "links AVKit")
     c.check(not any("swift" in lib.lower() for lib in dylibs), "no Swift runtime dependency")
+    for key in ("platform-application", "com.apple.private.security.no-sandbox",
+                "com.apple.private.security.container-required",
+                "com.apple.private.security.storage.AppBundles",
+                "com.apple.private.security.storage.AppDataContainers"):
+        c.check(data.find(key.encode("ascii")) >= 0, "embedded entitlement: " + key)
     return dylibs
 
 
@@ -161,7 +166,8 @@ def check_sources(c, root):
                  "OPGridSupport.h", "OPGridSupport.m",
                  "OPThumbnailWindow.h", "OPThumbnailWindow.m", "OPAssetCell.m", "OPViewerCell.m",
                  "OPViewerController.m", "OPUtil.m", "OPInfoViewController.m", "OPAlbumsViewController.m",
-                 "OPStateView.m", "OPAppDelegate.m", "OPAppDelegate.h", "OPGridViewController.h"):
+                 "OPStateView.m", "OPAppDelegate.m", "OPAppDelegate.h", "OPGridViewController.h",
+                 "OPDiag.h", "OPDiag.m"):
         c.check((app / name).is_file(), "source present: " + name)
 
     def read_app(name):
@@ -215,6 +221,26 @@ def check_sources(c, root):
     c.check("fetchAssetCollectionsContainingAsset" in info, "info sheet reads album membership")
     c.check("PHAssetResourceManager" in util and "requestDataForAssetResource" in util,
             "share streams video data to disk")
+    c.check("viewDidLoad: start" in read_app("OPGridViewController.m")
+            and "viewDidLoad: end" in read_app("OPGridViewController.m")
+            and "op_refreshAccess: before" in read_app("OPGridViewController.m")
+            and "op_refreshAccess: after" in read_app("OPGridViewController.m"),
+            "grid viewDidLoad and op_refreshAccess milestones are logged")
+    c.check("OPDiagInstallExceptionHandler" in read_app("main.m")
+            and "NSSetUncaughtExceptionHandler" in read_app("OPDiag.m")
+            and "orbis-crash.log" in read_app("OPDiag.m"),
+            "uncaught exception handler writes orbis-crash.log")
+    c.check("OPDiagLog" in albums and "OPDiagLog" in util and "OPDiagLog" in read_app("OPAppDelegate.m"),
+            "milestone logging is present in albums and OPRequestPhotoAccess")
+
+    # Entitlements for rootless SpringBoard launch.
+    ent_path = root / "packaging" / "entitlements.plist"
+    ent_text = ent_path.read_text(encoding="utf-8") if ent_path.is_file() else ""
+    for key in ("platform-application", "com.apple.private.security.no-sandbox",
+                "com.apple.private.security.container-required",
+                "com.apple.private.security.storage.AppBundles",
+                "com.apple.private.security.storage.AppDataContainers"):
+        c.check(key in ent_text, "entitlements file has " + key)
 
     # License and credit.
     license_path = root / "LICENSE"
@@ -317,13 +343,13 @@ def main():
             c.check(name.startswith(APP_PREFIX), "payload file under the app bundle: " + name)
         elif entry["type"] == "dir":
             parent_of_app = APP_PREFIX.startswith(name + "/")
-            under_app = name == APP_PREFIX + "_CodeSignature"
-            c.check(parent_of_app or under_app,
-                    "payload directory is a parent of or inside the app bundle: " + name)
+            c.check(parent_of_app, "payload directory is a parent of the app bundle: " + name)
         else:
             c.check(False, "unexpected payload entry type: " + name)
     for bad in (".DS_Store", "__MACOSX", ".toolchain", ".ref", "build/"):
         c.check(not any(bad in name for name in data_entries), "payload has no " + bad)
+    c.check(not any("_CodeSignature" in name for name in data_entries),
+            "no _CodeSignature folder (ldid signing only)")
 
     md5_text = control_entries.get("md5sums", {}).get("data", b"").decode("utf-8", "replace")
     listed = {}
@@ -362,6 +388,8 @@ def main():
             "UIViewControllerBasedStatusBarAppearance")
     usage = info.get("NSPhotoLibraryUsageDescription")
     c.check(isinstance(usage, str) and len(usage) > 10, "NSPhotoLibraryUsageDescription is set")
+    add_usage = info.get("NSPhotoLibraryAddUsageDescription")
+    c.check(isinstance(add_usage, str) and len(add_usage) > 10, "NSPhotoLibraryAddUsageDescription is set")
     c.check(info.get("PHPhotoLibraryPreventAutomaticLimitedAccessAlert") is True,
             "PHPhotoLibraryPreventAutomaticLimitedAccessAlert is true")
     orientations = info.get("UISupportedInterfaceOrientations~ipad", [])
@@ -382,7 +410,6 @@ def main():
     # --- bundle contents ---
     allowed = {APP_PREFIX + "Info.plist", APP_PREFIX + exe_name}
     allowed.update(APP_PREFIX + name for name in EXPECTED_ICONS)
-    allowed.add(APP_PREFIX + "_CodeSignature/CodeResources")
     for name in data_files:
         c.check(name in allowed, "unexpected file in the app bundle: " + name)
 
