@@ -13,7 +13,7 @@
     UILabel *title = [self op_labelWithText:@"Orbis Photos"
                                        font:[UIFont systemFontOfSize:30.0 weight:UIFontWeightBold]
                                       color:[UIColor whiteColor]];
-    UILabel *subtitle = [self op_labelWithText:@"Version 1.2.1 · Shared with the Orbis Photos app"
+    UILabel *subtitle = [self op_labelWithText:@"Version 1.2.2 · Shared with the Orbis Photos app"
                                           font:[UIFont systemFontOfSize:13.0 weight:UIFontWeightRegular]
                                          color:[UIColor colorWithWhite:0.62 alpha:1.0]];
     [_contentStack addArrangedSubview:title];
@@ -207,7 +207,7 @@
 - (void)op_buildAboutSection {
     [self op_sectionWithTitle:@"About"
                        footer:@"The app, this Settings page and the SpringBoard tweak share preferences in com.nirab.orbisphotos. The app works fully when the tweak is not loaded."];
-    [self op_statusRowTitle:@"Version" value:@"1.2.1" search:@"about version build"];
+    [self op_statusRowTitle:@"Version" value:@"1.2.2" search:@"about version build"];
     [self op_buttonRowTitle:@"Open Orbis Photos" tag:1 search:@"open launch orbis photos app"];
     [self op_endSection];
 }
