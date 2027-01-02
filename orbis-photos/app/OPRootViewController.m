@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Orbis Photos - Photos tab root: pitch-black Finder-style sidebar on the
+// left, selected library view in the main content area on the right.
+//
+// The sidebar is always visible. It is 232 pt wide in portrait and 256 pt in
+// landscape, so the grid stays dense on both iPad orientations. Each row picks
+// a real PhotoKit view (Library, Places, Favorites, Recents, Hidden, media
+// types, shared albums). Views that PhotoKit does not offer show a short,
+// honest message instead of fake data.
+
+#import "OPRootViewController.h"
+#import "OPSidebarView.h"
+#import "OPGridViewController.h"
+#import "OPAlbumsViewController.h"
+#import "OPMessageViewController.h"
+#import "OPUtil.h"
+
+@interface OPRootViewController ()
+@property (nonatomic, strong) OPSidebarView *sidebar;
+@property (nonatomic, strong) UIView *divider;
+@property (nonatomic, strong) UIView *contentContainer;
+@property (nonatomic, strong) UINavigationController *contentNav;
+@property (nonatomic, assign) NSInteger selectedTag;
+@end
+
+@implementation OPRootViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor blackColor];
+
+    self.sidebar = [[OPSidebarView alloc] initWithFrame:CGRectZero];
+    __weak typeof(self) weakSelf = self;
+    self.sidebar.onSelect = ^(OPSidebarItem *item) {
+        OPRootViewController *strongSelf = weakSelf;
+        if (strongSelf) [strongSelf op_activateItem:item];
+    };
+    [self.view addSubview:self.sidebar];
+
+    self.divider = [[UIView alloc] initWithFrame:CGRectZero];
+    self.divider.backgroundColor = OPHairlineColor();
+    [self.view addSubview:self.divider];
+
+    self.contentContainer = [[UIView alloc] initWithFrame:CGRectZero];
+    self.contentContainer.backgroundColor = [UIColor blackColor];
+    self.contentContainer.clipsToBounds = YES;
+    [self.view addSubview:self.contentContainer];
+
+    self.contentNav = [[UINavigationController alloc] init];
+    self.contentNav.view.backgroundColor = [UIColor blackColor];
+    self.contentNav.toolbarHidden = YES;
+    [self addChildViewController:self.contentNav];
+    self.contentNav.view.frame = self.contentContainer.bounds;
+    self.contentNav.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.contentContainer addSubview:self.contentNav.view];
+    [self.contentNav didMoveToParentViewController:self];
+
+    NSArray<OPSidebarSection *> *sections = [OPRootViewController op_sidebarSections];
+    [self.sidebar setSections:sections selectedTag:OPSidebarTagLibrary];
+    [self op_showItem:[OPRootViewController op_itemForTag:OPSidebarTagLibrary inSections:sections]];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat width = self.view.bounds.size.width;
+    CGFloat height = self.view.bounds.size.height;
+    if (width <= 0.0 || height <= 0.0) return;
+    CGFloat sidebarWidth = (width > height) ? 256.0 : 232.0;
+    sidebarWidth = MIN(sidebarWidth, floor(width * 0.40));
+    CGFloat hair = 1.0 / MAX(1.0, self.traitCollection.displayScale);
+    self.sidebar.frame = CGRectMake(0.0, 0.0, sidebarWidth, height);
+    self.divider.frame = CGRectMake(sidebarWidth, 0.0, hair, height);
+    CGFloat contentX = sidebarWidth + hair;
+    self.contentContainer.frame = CGRectMake(contentX, 0.0, MAX(0.0, width - contentX), height);
+    self.contentNav.view.frame = self.contentContainer.bounds;
+}
+
+#pragma mark - Sidebar model
+
++ (NSArray<OPSidebarSection *> *)op_sidebarSections {
+    OPSidebarSection *top = [OPSidebarSection sectionWithTitle:nil items:@[
+        [OPSidebarItem itemWithTag:OPSidebarTagLibrary title:@"Library" symbol:@"photo.on.rectangle"],
+        [OPSidebarItem itemWithTag:OPSidebarTagForYou title:@"For You" symbol:@"sparkles"],
+        [OPSidebarItem itemWithTag:OPSidebarTagPeople title:@"People" symbol:@"person.2"],
+        [OPSidebarItem itemWithTag:OPSidebarTagPlaces title:@"Places" symbol:@"map"],
+    ] showsDividerBefore:NO];
+
+    OPSidebarSection *shortcuts = [OPSidebarSection sectionWithTitle:nil items:@[
+        [OPSidebarItem itemWithTag:OPSidebarTagFavorites title:@"Favorites" symbol:@"heart"],
+        [OPSidebarItem itemWithTag:OPSidebarTagRecents title:@"Recents" symbol:@"clock"],
+        [OPSidebarItem itemWithTag:OPSidebarTagSearch title:@"Search" symbol:@"magnifyingglass"],
+    ] showsDividerBefore:YES];
+
+    OPSidebarSection *utilities = [OPSidebarSection sectionWithTitle:@"Utilities" items:@[
+        [OPSidebarItem itemWithTag:OPSidebarTagImports title:@"Imports" symbol:@"square.and.arrow.down"],
+        [OPSidebarItem itemWithTag:OPSidebarTagDuplicates title:@"Duplicates" symbol:@"square.on.square"],
+        [OPSidebarItem itemWithTag:OPSidebarTagHidden title:@"Hidden" symbol:@"eye.slash"],
+        [OPSidebarItem itemWithTag:OPSidebarTagRecentlyDeleted title:@"Recently Deleted" symbol:@"trash"],
+    ] showsDividerBefore:YES];
+
+    OPSidebarSection *media = [OPSidebarSection sectionWithTitle:@"Media Types" items:@[
+        [OPSidebarItem itemWithTag:OPSidebarTagVideos title:@"Videos" symbol:@"video"],
+        [OPSidebarItem itemWithTag:OPSidebarTagLivePhotos title:@"Live Photos" symbol:@"livephoto"],
+        [OPSidebarItem itemWithTag:OPSidebarTagScreenshots title:@"Screenshots" symbol:@"camera.viewfinder"],
+        [OPSidebarItem itemWithTag:OPSidebarTagSlomo title:@"Slo-mo" symbol:@"slowmo"],
+        [OPSidebarItem itemWithTag:OPSidebarTagTimelapse title:@"Time-lapse" symbol:@"timelapse"],
+        [OPSidebarItem itemWithTag:OPSidebarTagPanoramas title:@"Panoramas" symbol:@"pano"],
+    ] showsDividerBefore:YES];
+
+    OPSidebarSection *shared = [OPSidebarSection sectionWithTitle:nil items:@[
+        [OPSidebarItem itemWithTag:OPSidebarTagSharedAlbums title:@"Shared Albums" symbol:@"rectangle.stack.badge.person.crop"],
+    ] showsDividerBefore:YES];
+
+    return @[top, shortcuts, utilities, media, shared];
+}
+
++ (nullable OPSidebarItem *)op_itemForTag:(NSInteger)tag inSections:(NSArray<OPSidebarSection *> *)sections {
+    for (OPSidebarSection *section in sections) {
+        for (OPSidebarItem *item in section.items) {
+            if (item.tag == tag) return item;
+        }
+    }
+    return nil;
+}
+
+#pragma mark - Selection
+
+- (void)op_activateItem:(OPSidebarItem *)item {
+    if (!item) return;
+    if (item.tag == self.selectedTag) {
+        if (item.tag == OPSidebarTagSearch) [self op_focusSearch];
+        return;
+    }
+    [self op_showItem:item];
+    [self.sidebar selectTag:item.tag];
+}
+
+- (void)op_showItem:(OPSidebarItem *)item {
+    if (!item) return;
+    self.selectedTag = item.tag;
+    UIViewController *old = self.contentNav.topViewController;
+    if ([old isKindOfClass:[OPGridViewController class]]) [(OPGridViewController *)old prepareForRemoval];
+    UIViewController *controller = [self op_viewControllerForItem:item];
+    self.contentNav.toolbarHidden = YES;
+    [self.contentNav setViewControllers:@[controller] animated:NO];
+}
+
+- (UIViewController *)op_viewControllerForItem:(OPSidebarItem *)item {
+    switch (item.tag) {
+        case OPSidebarTagLibrary:
+            return [[OPGridViewController alloc] initWithTitle:@"Library"
+                                                   initialMode:OPGroupingModeDays
+                                                        filter:OPGridFilterAll];
+        case OPSidebarTagForYou:
+            return [[OPMessageViewController alloc]
+                initWithTitle:@"For You"
+                       symbol:@"sparkles"
+                      message:@"For You is not in Orbis Photos.\nUse Library, Favorites, or Search to find your photos."];
+        case OPSidebarTagPeople:
+            return [[OPMessageViewController alloc]
+                initWithTitle:@"People"
+                       symbol:@"person.2"
+                      message:@"People is not available.\nOrbis Photos does not scan faces. Your photos stay private and light."];
+        case OPSidebarTagPlaces:
+            return [[OPGridViewController alloc] initWithTitle:@"Places"
+                                                   initialMode:OPGroupingModeDays
+                                                        filter:OPGridFilterWithLocation];
+        case OPSidebarTagFavorites:
+            return [[OPGridViewController alloc] initWithTitle:@"Favorites"
+                                                   initialMode:OPGroupingModeDays
+                                                        filter:OPGridFilterFavorites];
+        case OPSidebarTagRecents:
+            return [[OPGridViewController alloc] initWithTitle:@"Recents"
+                                                   initialMode:OPGroupingModeAll
+                                                        filter:OPGridFilterAll];
+        case OPSidebarTagSearch: {
+            OPGridViewController *grid = [[OPGridViewController alloc] initWithTitle:@"Search"
+                                                                         initialMode:OPGroupingModeDays
+                                                                              filter:OPGridFilterAll];
+            grid.autoFocusSearch = YES;
+            return grid;
+        }
+        case OPSidebarTagImports:
+            return [[OPMessageViewController alloc]
+                initWithTitle:@"Imports"
+                       symbol:@"square.and.arrow.down"
+                      message:@"Imports is not available.\nOrbis Photos does not track imported photos separately. They appear in Library."];
+        case OPSidebarTagDuplicates:
+            return [[OPMessageViewController alloc]
+                initWithTitle:@"Duplicates"
+                       symbol:@"square.on.square"
+                      message:@"Duplicates is not available.\nOrbis Photos does not scan for duplicate photos."];
+        case OPSidebarTagHidden:
+            return [[OPGridViewController alloc] initWithSmartAlbumSubtype:PHAssetCollectionSubtypeSmartAlbumAllHidden
+                                                                     title:@"Hidden"];
+        case OPSidebarTagRecentlyDeleted:
+            return [[OPMessageViewController alloc]
+                initWithTitle:@"Recently Deleted"
+                       symbol:@"trash"
+                      message:@"Recently Deleted is not available.\nOpen Photos to view or recover deleted items."];
+        case OPSidebarTagVideos:
+            return [[OPGridViewController alloc] initWithSmartAlbumSubtype:PHAssetCollectionSubtypeSmartAlbumVideos
+                                                                     title:@"Videos"];
+        case OPSidebarTagLivePhotos:
+            return [[OPGridViewController alloc] initWithSmartAlbumSubtype:PHAssetCollectionSubtypeSmartAlbumLivePhotos
+                                                                     title:@"Live Photos"];
+        case OPSidebarTagScreenshots:
+            return [[OPGridViewController alloc] initWithSmartAlbumSubtype:PHAssetCollectionSubtypeSmartAlbumScreenshots
+                                                                     title:@"Screenshots"];
+        case OPSidebarTagSlomo:
+            return [[OPGridViewController alloc] initWithSmartAlbumSubtype:PHAssetCollectionSubtypeSmartAlbumSlomoVideos
+                                                                     title:@"Slo-mo"];
+        case OPSidebarTagTimelapse:
+            return [[OPGridViewController alloc] initWithSmartAlbumSubtype:PHAssetCollectionSubtypeSmartAlbumTimelapses
+                                                                     title:@"Time-lapse"];
+        case OPSidebarTagPanoramas:
+            return [[OPGridViewController alloc] initWithSmartAlbumSubtype:PHAssetCollectionSubtypeSmartAlbumPanoramas
+                                                                     title:@"Panoramas"];
+        case OPSidebarTagSharedAlbums:
+            return [[OPAlbumsViewController alloc] initWithSharedAlbumsOnly:YES];
+        default:
+            return [[OPMessageViewController alloc] initWithTitle:item.title
+                                                           symbol:@"photo"
+                                                          message:@"This view is not available."];
+    }
+}
+
+- (void)op_focusSearch {
+    UIViewController *top = self.contentNav.topViewController;
+    if ([top isKindOfClass:[OPGridViewController class]]) [(OPGridViewController *)top focusSearch];
+}
+
+@end
