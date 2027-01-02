@@ -8,12 +8,12 @@
 //  - listing and filtering run off the main thread, UI updates on main.
 // See NOTICE for the full credit.
 //
-// This file holds the controller core: lifecycle, access, cell sizing and
-// photo library changes. Setup lives in +Setup.m, the big date header and the
-// Years/Months/Days/All Photos control in +Header.m, loading and the state
-// view in +Loading.m, selection in +Selection.m, search and sort in +Query.m,
-// the collection data source/delegate in +DataSource.m, support types in
-// OPGridSupport.m and the thumbnail cache in OPThumbnailCache.m.
+// This file holds the controller core: lifecycle, setup, access, the header
+// with the big date title and the Years/Months/Days/All Photos control, and
+// cell sizing. Loading and the state view are in +Loading.m, selection in
+// +Selection.m, search and sort in +Query.m, the collection view data source
+// and delegate in +DataSource.m, support types in OPGridSupport.m and the
+// thumbnail cache in OPThumbnailCache.m.
 
 #import "OPGridViewController+Private.h"
 #import "OPDiag.h"
