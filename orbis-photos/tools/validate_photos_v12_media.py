@@ -29,7 +29,7 @@ def check_v12_media(c, root):
                 "tweak/OrbisPhotos.plist", "tools/build_photos.py", "tools/validate_photos.py",
                 "tools/validate_photos_sources.py", "tools/validate_photos_v12.py"):
         c.check((root / rel).is_file(), "v1.2 file present: " + rel)
-    c.check((root / "VERSION").read_text(encoding="utf-8").strip() == "1.2.0", "VERSION is 1.2.0")
+    c.check((root / "VERSION").read_text(encoding="utf-8").strip() == "1.2.1", "VERSION is 1.2.1")
 
     grid = "".join(read_app(name) for name in (
         "OPGridViewController.m", "OPGridViewController+Header.m", "OPGridViewController+Setup.m",
@@ -94,9 +94,14 @@ def check_v12_media(c, root):
                   "Black Point", "Saturation", "Vibrance", "Warmth", "Tint", "Sharpness",
                   "Definition", "Vignette", "Noise Reduction"):
         c.check('@"%s"' % label in editor_model, "editor adjustment: " + label)
-    c.check("OPEditorSharedContext" in editor_model and "contextWithMTLDevice" in editor_model
-            and "dispatch_get_global_queue" in editor_vc,
-            "editor renders previews off the main thread on a shared Metal context")
+    c.check("OPEditorSharedContext" in editor_model and "kCIContextUseSoftwareRenderer" in editor_model
+            and "contextWithMTLDevice" not in editor_model and "OPEditorRenderQueue" in editor_model
+            and "OPEditorRenderQueue" in editor_vc and "dispatch_async(OPEditorRenderQueue()" in editor_vc
+            and "dispatch_get_global_queue" in editor_vc and "OPEditorSharedContext();" in editor_vc,
+            "editor prewarms a CPU Core Image context on main and renders on one serial background queue (no Metal on background threads)")
+    c.check("op_editCurrent" in viewer and "presentedViewController" in viewer
+            and "dispatch_async(dispatch_get_main_queue()" in viewer and "OPDiagLog" in viewer,
+            "Edit is presented on the next main-queue turn with a double-presentation guard and logs")
     c.check("OPEditorCropView" in editor_all and "cropRect" in editor_all and "straighten" in editor_all
             and "perspectiveH" in editor_all and "perspectiveV" in editor_all
             and "quarterTurns" in editor_all and "flipHorizontal" in editor_all,
@@ -124,6 +129,14 @@ def check_v12_media(c, root):
     c.check("itemsForBeginningSession" in grid_drag and "itemsForAddingToSession" in grid_drag
             and "op_selectedAssets" in grid_drag and "OPDragItemsForAssets" in grid_drag,
             "grid starts a drag on long press and drags all selected photos in Select mode")
+    c.check("allowsSelection = YES" in read_app("OPGridViewController+Setup.m")
+            and "cancelsTouchesInView" not in read_app("OPGridViewController+Setup.m")
+            and "op_collectionTapped" not in grid and "op_collectionTapped" not in read_app("OPGridViewController+Private.h")
+            and "didSelectItemAtIndexPath" in read_app("OPGridViewController+DataSource.m")
+            and "setSelected:" in read_app("OPAssetCell.m") and "setHighlighted:" in read_app("OPAssetCell.m"),
+            "grid uses native selection (no custom tap recognizer) so the drag long press can start; cells ignore system selection dimming")
+    c.check("UIScrollViewDecelerationRateFast" in read_app("OPGridViewController+Setup.m") and "delaysContentTouches = NO" in read_app("OPGridViewController+Setup.m"),
+            "grid scroll and taps feel snappier")
     c.check("UIDropInteractionDelegate" in sidebar_cell and "onDropAssets" in sidebar_cell
             and "canDropOnItem" in sidebar_cell and "onDropAssets" in root_sidebar
             and "OPSetFavorite" in root_sidebar,
@@ -151,6 +164,14 @@ def check_v12_media(c, root):
     c.check("op_preferencesChanged" in read_app("OPGridViewController.m")
             and "op_preferencesChanged" in cache,
             "grid and cache react to preference changes without respring")
+    c.check("reloadFromDisk" in shared_all and "dispatch_once" in (root / "shared" / "OPPrefs.m").read_text(encoding="utf-8")
+            and "dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0)" in delegate
+            and "layoutIfNeeded" not in read_app("OPGridViewController+Loading.m"),
+            "preferences are cached per process, launch cleanup runs off main, and grid reloads do not force a synchronous layout pass")
+    c.check("UIBlurEffectStyleSystemUltraThinMaterialDark" in viewer and "OPAddHoverLift" in viewer_chrome
+            and "OPAddHoverLift" in editor_all and "OPHairlineColor" in viewer
+            and "UIHoverGestureRecognizer" in sidebar_cell,
+            "subtle macOS chrome: translucent viewer bars, hairlines, pointer hover and press states")
     c.check("prefetchAssets" in read_app("OPThumbnailCache.h")
             and "applyCacheLimitFromPrefs" in read_app("OPThumbnailCache.h"),
             "thumbnail cache exposes prefetch and cache limit methods")
